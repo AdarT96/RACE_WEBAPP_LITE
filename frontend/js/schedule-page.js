@@ -23,6 +23,7 @@ import { createForegroundGate, markLoad } from './load-priority.js';
 import { openFirestore, signOutAndClearCache, getDocPatiently } from './firestore-cache.js';
 import { mountMessageCenter } from './message-center.js';
 import { activeEventIdFromPointer } from './messages-model.js';
+import { createFormationCatalogRepository, browserCatalogDefaults } from './formation-catalog-repository.js';
 import { initCollapsibleCards, setCardCollapsed } from './collapsible-cards.js';
 import { showToast } from './toast.js';
 
@@ -35,7 +36,8 @@ const db = openFirestore(firebaseApp);
 let currentUser = null;
 let activeEvent = null;
 let eventTeams = {};
-let stationTypes = { ...(window.DEFAULT_STATION_TYPES || {}) };
+let stationTypes = {};
+let stationOrder = [];
 let repository = null;
 let unsubscribeSchedule = null;
 let unsubscribeRevisions = null;
@@ -96,19 +98,15 @@ function updateBackLink() {
   }
 }
 
-async function loadStationTypes() {
+async function loadStationTypes(event) {
   try {
-    const snapshot = await getDoc(doc(db, 'settings', 'stationTypes'));
-    const saved = snapshot.exists() && snapshot.data()?.types && typeof snapshot.data().types === 'object'
-      ? snapshot.data().types : {};
-    stationTypes = Object.fromEntries([...new Set([
-      ...Object.keys(window.DEFAULT_STATION_TYPES || {}), ...Object.keys(saved)
-    ])].map(typeId => [typeId, {
-      ...(window.DEFAULT_STATION_TYPES?.[typeId] || {}), ...(saved[typeId] || {})
-    }]));
+    const catalog = await createFormationCatalogRepository(db, browserCatalogDefaults()).loadEvent(event);
+    stationTypes = catalog.types;
+    stationOrder = catalog.order;
     return true;
   } catch (error) {
-    stationTypes = { ...(window.DEFAULT_STATION_TYPES || {}) };
+    stationTypes = {};
+    stationOrder = [];
     return false;
   }
 }
@@ -163,12 +161,12 @@ function teamStationMaps() {
 }
 
 function stationIdsForTeam(team) {
-  const count = Number(window.APP_CONFIG?.stationCount) || window.DEFAULT_STATION_ORDER?.length || 17;
+  const count = stationOrder.length;
   return Array.from({ length: count }, (_, index) => String(index + 1).padStart(2, '0'));
 }
 
 function stationTypeId(team, stationId) {
-  return teamStationMap(team)?.[stationId] || window.DEFAULT_STATION_ORDER?.[Number(stationId) - 1] || '';
+  return teamStationMap(team)?.[stationId] || stationOrder[Number(stationId) - 1] || '';
 }
 
 function stationName(team, stationId) {
@@ -752,11 +750,12 @@ async function initializePage(pointerRead) {
   activeEvent = await loadEvent(pointerRead);
   markLoad('event loaded');
   if (!activeEvent) { showBlocking('לא נמצא אירוע זמין.'); return; }
+  stationTypesRead = loadStationTypes(activeEvent);
   document.getElementById('schedule-title').textContent = activeEvent.name || 'לו״ז גיבוש';
   document.getElementById('schedule-subtitle').textContent = canManageSchedule(currentUser.role)
     ? `${activeEvent.status === 'draft' ? 'טיוטה · ' : ''}מבט־על ועריכת שיבוץ לכל הצוותים`
     : `לו״ז צוות ${Number(currentUser.team)}`;
-  repository = createScheduleRepository(db, currentUser);
+  repository = createScheduleRepository(db, currentUser, {catalogAware:true});
   const clock = localScheduleClock(new Date());
   document.getElementById('new-row-date').value = clock.date;
   document.getElementById('new-row-time').value = formatScheduleTime(
@@ -822,7 +821,6 @@ onAuthStateChanged(auth, async user => {
     // כמטופלת; מי שממתין לה עדיין מקבל את השגיאה.
     const pointerRead = getDocPatiently(doc(db, 'settings', 'activeEvent'));
     pointerRead.catch(() => {});
-    stationTypesRead = loadStationTypes();
     const snapshot = await getDocPatiently(doc(db, 'users', user.uid));
     const rawProfile = snapshot.exists() ? snapshot.data() : null;
     const profile = rawProfile

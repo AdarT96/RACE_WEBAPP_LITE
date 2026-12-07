@@ -9,9 +9,15 @@ const { waitForPendingWrites } = await import(firestoreUrl);
 
 // The repository writes local-first and reports the server's answer later. For
 // rule tests each mutate waits for that answer and fails when the server refused.
-export function createArrivalRepository(db, user, stateForRace) {
+export function createArrivalRepository(db, user, stateForRace, options = {}) {
   const refused = [];
-  const repository = real.createArrivalRepository(db, user, stateForRace, { onWriteError: error => refused.push(error) });
+  const repository = real.createArrivalRepository(db, user, stateForRace, {
+    ...options,
+    onWriteError: error => {
+      refused.push(error);
+      options.onWriteError?.(error);
+    }
+  });
   return {
     ...repository,
     async mutate(raceId, command) {

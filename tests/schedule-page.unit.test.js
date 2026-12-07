@@ -76,6 +76,7 @@ function initContext(role = 'evaluator') {
     db:{}, currentUser:{uid:'u',role,team:'01'}, activeEvent:null, eventTeams:{}, repository:null,
     scheduleMetadataReady:false, pageBlocked:false, latestWorkspace:{published:{revision:1}},
     stationTypesRead:types.promise, eventTeamsRead:teams.promise,
+    loadStationTypes:event => { assert.equal(event.id,'e'); return types.promise; },
     messageCenter:null, foreground:{}, mountMessageCenter:() => ({dispose(){}}),
     updateBackLink(){}, markLoad(){}, activeEventIdFromPointer:() => 'e',
     loadEvent:async () => ({id:'e',status:'active',name:'test'}),

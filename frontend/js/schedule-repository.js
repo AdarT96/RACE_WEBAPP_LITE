@@ -11,6 +11,7 @@ import {
   buildScheduleRelease, normalizeScheduleDraft
 } from './schedule-publication-model.js';
 import { newEventTeamData } from './event-setup-model.js';
+import { CATALOG_WRITE_FIELD } from './formation-catalog.js';
 
 export class ScheduleConflictError extends Error {
   constructor(message = 'הלו״ז השתנה במכשיר אחר. טען את הגרסה העדכנית לפני פעולה נוספת.') {
@@ -26,8 +27,9 @@ function scheduleContent(source, fallbackTeamIds = []) {
   return { normalized };
 }
 
-export function createScheduleRepository(db, user) {
+export function createScheduleRepository(db, user, { catalogAware = false } = {}) {
   if (!db || !user?.uid) throw new Error('חסרים פרטי חיבור לשמירת הלו״ז.');
+  const stamp = () => catalogAware === true ? { [CATALOG_WRITE_FIELD]:serverTimestamp() } : {};
 
   const eventRef = eventId => doc(db, 'events', String(eventId));
   const masterRef = eventId => doc(db, 'events', String(eventId), 'schedule', 'master');
@@ -53,6 +55,7 @@ export function createScheduleRepository(db, user) {
 
   function publishedPayload(eventId, release, content, masterSnapshot) {
     return {
+      ...stamp(),
       eventId:String(eventId),
       teamIds:release.teamIds,
       commanderNames:release.commanderNames,
@@ -74,6 +77,7 @@ export function createScheduleRepository(db, user) {
     baseRevision, draftRevision, draftSnapshot
   }) {
     return {
+      ...stamp(),
       eventId:String(eventId),
       teamIds:content.normalized.teamIds,
       commanderNames:content.normalized.commanderNames,
@@ -101,6 +105,7 @@ export function createScheduleRepository(db, user) {
     release.teamIds.forEach(team => {
       const projection = buildTeamScheduleProjection(release, team);
       transaction.set(teamRef(eventId, team), {
+        ...stamp(),
         eventId:String(eventId), ...projection,
         updatedAt:serverTimestamp(), updatedBy:user.uid
       });

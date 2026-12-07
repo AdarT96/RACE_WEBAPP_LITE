@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { planEventRoster, PROFILE_FIELDS } from '../frontend/js/event-roster-plan.js';
 import { normalizeEventTeamId, EVENT_STATUSES, newEventTeamData } from '../frontend/js/event-setup-model.js';
 import { normalizeCandidateProfile } from '../frontend/js/formation-operations-model.js';
+import { isTypedEvent, assertEventCatalog, validateCatalog } from '../frontend/js/formation-catalog.js';
 
 const source = readFileSync(new URL('../frontend/js/event-setup-repository.js',import.meta.url),'utf8')
   .replace(/import\s+[\s\S]*?from\s+'[^']+';/g,'').replace(/export /g,'');
@@ -20,7 +21,7 @@ function fixture({ size=10, replacement=false, beforeTransaction=()=>{} }={}) {
   }
   const counts={collections:0,transactions:0,commits:0,writes:0};
   const snapshot=path=>({id:path.split('/').at(-1),exists:()=>store.has(path),data:()=>structuredClone(store.get(path))});
-  const context={planEventRoster,PROFILE_FIELDS,normalizeEventTeamId,EVENT_STATUSES,newEventTeamData,
+  const context={planEventRoster,PROFILE_FIELDS,normalizeEventTeamId,EVENT_STATUSES,newEventTeamData,isTypedEvent,assertEventCatalog,validateCatalog,
     CANDIDATE_SCHEMA_VERSION:3,MAX_EVENT_TEAMS:20,
     doc:(_, ...parts)=>parts.join('/'),collection:(_, ...parts)=>parts.join('/'),serverTimestamp:()=>123,
     getDoc:async path=>snapshot(path),

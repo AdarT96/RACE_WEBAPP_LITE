@@ -2,6 +2,7 @@ import {
   Timestamp, deleteField, doc, getDoc, getDocFromCache, onSnapshot, serverTimestamp, setDoc, updateDoc
 } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js';
 import { arrivalWithOrder, arrivalWithPlacement, arrivalRevision } from './arrival-order-model.js';
+import { CATALOG_WRITE_FIELD } from './formation-catalog.js';
 
 // Every arrival writer (including the candidate page) uses this document/version contract.
 //
@@ -14,9 +15,10 @@ import { arrivalWithOrder, arrivalWithPlacement, arrivalRevision } from './arriv
 // itself (command.at, the device clock). Commands are serialised here, so two quick
 // taps never compute the same revision; the revision rules still reject a write
 // built on a copy another device has since changed (reported to onWriteError).
-export function createArrivalRepository(db, user, stateForRace, { onWriteError = error => console.error(error) } = {}) {
+export function createArrivalRepository(db, user, stateForRace, { onWriteError = error => console.error(error), catalogAware = false } = {}) {
   const uid = String(user?.uid || '');
   if (!uid) throw new Error('חסר משתמש');
+  const stamp = () => catalogAware === true ? { [CATALOG_WRITE_FIELD]:serverTimestamp() } : {};
   const ref = raceId => doc(db, 'races', String(raceId), 'evaluatorArrivals', uid);
   let chain = Promise.resolve();
 
@@ -51,11 +53,13 @@ export function createArrivalRepository(db, user, stateForRace, { onWriteError =
       // Only the changing fields: createdAt may still be a pending server time in
       // the device copy, and rewriting it would be rejected as an identity change.
       send(updateDoc(reference, {
+        ...stamp(),
         order:next.order, slotTimes:next.slotTimes, revision, updatedAt:serverTimestamp(),
         completedAt:next.completedAt || deleteField()
       }));
     } else {
       const created = {
+        ...stamp(),
         evaluatorUid:uid, participantIds:base.participantIds, order:next.order,
         slotTimes:next.slotTimes, schemaVersion:1, revision,
         createdAt:serverTimestamp(), updatedAt:serverTimestamp()

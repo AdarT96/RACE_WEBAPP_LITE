@@ -110,13 +110,13 @@ function doPost(e) {
 // בלי זה אין דרך להבדיל בין "הקוד נשמר בעורך" לבין "הקוד נפרס" —
 // שמירה לבדה אינה מעלה לאוויר, וזה בדיוק המקום שבו טעינו.
 // לעדכן את CODE_VERSION בכל שינוי מהותי ב-Code.gs.
-var CODE_VERSION = "2026-11-07-rep-durations-manual";
+var CODE_VERSION = "2026-12-07-formation-catalog-v1";
 
 // FEATURES מפורט כאן ונבדק מול הראוטר בבדיקה למטה, כדי ש-doGet לא יוכל
 // להצהיר על יכולת שאינה קיימת בפריסה. הצהרה לא מדויקת גרועה מכלום:
 // היא גורמת לבדיקת הפריסה לעבור בזמן שהיא בעצם נכשלת.
 var FEATURES = ["ensure_team_sheet", "audit_files", "reset_registries", "sync_batch",
-                "set_drive_target", "get_drive_target", "event_scoped_files", "ensure_files"];
+                "set_drive_target", "get_drive_target", "event_scoped_files", "ensure_files", "formation_catalog_v1"];
 
 function doGet(e) {
   return buildDataResponse_(true, "Gibush sync alive", {
@@ -162,6 +162,23 @@ function driveProbe_() {
 
 // ---------- זיהוי סוג התחנה ----------
 function resolveType_(payload) {
+  if (payload.formation_config_schema_version !== undefined || payload.formation_type_id !== undefined ||
+      payload.formation_type_revision !== undefined) {
+    // Typed events describe their immutable snapshot; never use legacy slot defaults.
+    if (payload.formation_config_schema_version !== 1 ||
+        ["oketz_boys", "oketz_girls"].indexOf(payload.formation_type_id) < 0 ||
+        !Number.isSafeInteger(payload.formation_type_revision) || payload.formation_type_revision < 1 ||
+        !eventId_(payload) || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(payload.station_type || "") ||
+        typeof payload.station_name !== "string" || !payload.station_name.trim() ||
+        ["place", "reps", "none", "general"].indexOf(payload.measure) < 0 ||
+        !Array.isArray(payload.params) || payload.params.length > 2 ||
+        payload.params.some(function (p) { return typeof p !== "string" || !p.trim(); }) ||
+        new Set(payload.params).size !== payload.params.length) {
+      throw new Error("Invalid formation catalog row — no data was written");
+    }
+    return { id:payload.station_type, def:{ name:payload.station_name, measure:payload.measure,
+      measureLabel:String(payload.measure_label || ""), params:payload.params.slice() } };
+  }
   var id = String(payload.station_type || "").trim();
   if (id && STATION_TYPES[id]) return { id: id, def: STATION_TYPES[id] };
 
@@ -907,6 +924,8 @@ function fileState_(id) {
 function handleSyncBatch_(ss, payload) {
   var rows = Array.isArray(payload.rows) ? payload.rows : [];
   if (!rows.length) return buildResponse(false, "Empty batch");
+  // Validate before writing either copy, preventing a partial invalid typed batch.
+  rows.forEach(function (row) { if (String(row.type || "") !== "general_note") resolveType_(row); });
 
   var warnings = [];
   var written  = 0;

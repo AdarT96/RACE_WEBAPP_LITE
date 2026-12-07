@@ -20,10 +20,14 @@ import { createForegroundGate } from './load-priority.js';
 import { mountMessageCenter } from './message-center.js';
 import { mountEventMapEditor } from './event-map.js';
 import { showToast } from './toast.js';
+import { createFormationCatalogRepository, browserCatalogDefaults } from './formation-catalog-repository.js';
+import { FORMATION_TYPES } from './formation-catalog.js';
 
 const firebaseApp = initializeApp(window.FIREBASE_CONFIG);
 const auth = getAuth(firebaseApp);
 const db = openFirestore(firebaseApp);
+const catalogs = createFormationCatalogRepository(db, browserCatalogDefaults());
+let eventCatalog = null;
 
 let currentUser = null;
 let repository = null;
@@ -68,7 +72,7 @@ function setBusy(button, busy, label = 'שומר…') {
 }
 
 function defaultStationMap() {
-  return Object.fromEntries((window.DEFAULT_STATION_ORDER || []).map((typeId, index) => [
+  return Object.fromEntries((eventCatalog?.order || window.DEFAULT_STATION_ORDER || []).map((typeId, index) => [
     String(index + 1).padStart(2, '0'), typeId
   ]));
 }
@@ -96,20 +100,8 @@ function stationMapForTeam(team) {
 
 function stationCatalogByTeam(ids = teamIds()) {
   return Object.fromEntries(ids.map(team => [team, Object.entries(stationMapForTeam(team)).map(([id, typeId]) => ({
-    id, name:stationTypes[typeId]?.name || window.DEFAULT_STATION_TYPES?.[typeId]?.name || `תחנה ${Number(id)}`
+    id, name:stationTypes[typeId]?.name || `תחנה ${Number(id)}`, aliases:stationTypes[typeId]?.aliases || []
   }))]));
-}
-
-async function loadStationTypes() {
-  try {
-    const snapshot = await getDoc(doc(db, 'settings', 'stationTypes'));
-    const saved = snapshot.exists() && typeof snapshot.data()?.types === 'object' ? snapshot.data().types : {};
-    stationTypes = Object.fromEntries([...new Set([
-      ...Object.keys(window.DEFAULT_STATION_TYPES || {}), ...Object.keys(saved)
-    ])].map(typeId => [typeId, { ...(window.DEFAULT_STATION_TYPES?.[typeId] || {}), ...(saved[typeId] || {}) }]));
-  } catch (_) {
-    stationTypes = { ...(window.DEFAULT_STATION_TYPES || {}) };
-  }
 }
 
 async function workbookMatrix(file) {
@@ -130,7 +122,12 @@ async function loadUsers() {
 
 async function refreshBundle({ render = true } = {}) {
   if (!currentEventId) return;
-  const [loaded, otherActive] = await Promise.all([repository.load(currentEventId), otherActiveEvent()]);
+  const requestedId = currentEventId;
+  const [loaded, otherActive] = await Promise.all([repository.load(requestedId), otherActiveEvent()]);
+  const catalog = await catalogs.loadEvent(loaded.event);
+  if (requestedId !== currentEventId) return;
+  eventCatalog = catalog;
+  stationTypes = catalog.types;
   bundle = { ...loaded, otherActiveEvent:otherActive };
   if (render) renderWorkspace();
 }
@@ -263,6 +260,9 @@ function renderWorkspace() {
   document.getElementById('event-picker').hidden = true;
   document.getElementById('setup-workspace').hidden = false;
   document.getElementById('event-name').value = bundle.event.name || '';
+  document.getElementById('event-formation-type').textContent = bundle.event.formationTypeId
+    ? `${FORMATION_TYPES[bundle.event.formationTypeId]} · גרסת הגדרות ${bundle.event.formationTypeRevision}`
+    : 'אירוע קיים · הגדרות תחנות ותיקות';
   document.getElementById('event-status').textContent = bundle.event.status === EVENT_STATUSES.ACTIVE ? 'אירוע פעיל' : 'טיוטה';
   document.getElementById('team-numbers').value = teamIds().map(Number).join(', ');
   document.getElementById('open-schedule-button').href =
@@ -294,6 +294,11 @@ function selectedStaffFromDom() {
 async function selectEvent(eventId) {
   clearCandidateImportPreview();
   currentEventId = String(eventId || '');
+  bundle = null;
+  eventCatalog = null;
+  stationTypes = {};
+  document.getElementById('setup-workspace').hidden = true;
+  document.getElementById('event-picker').hidden = false;
   if (!currentEventId) return;
   history.replaceState(null, '', `event-setup.html?eventId=${encodeURIComponent(currentEventId)}`);
   await refreshBundle();
@@ -411,7 +416,11 @@ document.getElementById('create-event-button').addEventListener('click', async e
   const button = event.currentTarget;
   setBusy(button, true, 'יוצר…');
   try {
-    const id = await repository.createDraft(document.getElementById('new-event-name').value);
+    const name = document.getElementById('new-event-name').value;
+    if (!name.trim()) throw new Error('יש להזין שם לאירוע.');
+    const formationTypeId = document.getElementById('new-event-type').value;
+    await catalogs.initialize(currentUser.uid);
+    const id = await repository.createDraft(name, { formationTypeId });
     await selectEvent(id);
     showToast('טיוטת האירוע נוצרה.', 'success');
   } catch (error) { showToast(error.message, 'error'); }
@@ -454,7 +463,12 @@ document.querySelectorAll('.setup-steps a[href^="#"]').forEach(link => {
   link.addEventListener('click', () => openSetupCard(link.getAttribute('href').slice(1)));
 });
 
-document.getElementById('existing-events').addEventListener('change', event => selectEvent(event.target.value));
+document.getElementById('existing-events').addEventListener('change', event => {
+  const eventId = event.target.value;
+  selectEvent(eventId).catch(error => {
+    if (currentEventId === eventId) showAlert('טעינת האירוע נכשלה: ' + error.message + ' — ניתן לבחור את האירוע מחדש.', 'danger');
+  });
+});
 document.getElementById('logout-button').addEventListener('click', async () => {
   await signOutAndClearCache(auth, db); location.href = 'index.html';
 });
@@ -726,11 +740,11 @@ onAuthStateChanged(auth, async user => {
     setTimeout(() => foreground.release(), 8000);
     document.getElementById('setup-user').textContent = `${currentUser.name || ''} · ${roleLabel(currentUser.role)}`;
     repository = createEventSetupRepository(db, currentUser, { stationMapFactory:defaultStationMap });
-    scheduleRepository = createScheduleRepository(db, currentUser);
+    scheduleRepository = createScheduleRepository(db, currentUser, {catalogAware:true});
     // לחיצה לפני שהמאגר נוצר נכשלה בשגיאה טכנית באנגלית — הכפתור נפתח רק עכשיו
     document.getElementById('create-event-button').disabled = false;
     // שלוש קריאות בלתי תלויות — יוצאות יחד
-    const [events] = await Promise.all([repository.listEvents(), loadStationTypes(), loadUsers()]);
+    const [events] = await Promise.all([repository.listEvents(), loadUsers()]);
     renderEventPicker(events);
     const requested = new URLSearchParams(location.search).get('eventId');
     if (requested) await selectEvent(requested);

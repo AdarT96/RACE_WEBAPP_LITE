@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { legacyCatalog, seedFormationCatalogs, catalogStationMap, validateCatalog, assertEventCatalog } from '../frontend/js/formation-catalog.js';
+const context = { window:{} };
+vm.runInNewContext(readFileSync(new URL('../frontend/js/station-types.js', import.meta.url), 'utf8'), context);
+const defaults = JSON.parse(JSON.stringify(context.window));
+const baseline = () => legacyCatalog(defaults.DEFAULT_STATION_TYPES, defaults.DEFAULT_STATION_ORDER,
+  { crawls:{ name:'זחילות מותאמות', params:[{id:'resilience', name:'חוסן', quickNotes:['תוכן מנהל']}] } });
+
+test('partial legacy parameters preserve runtime defaults, identity and explicit empty notes', () => {
+  const catalog = legacyCatalog(defaults.DEFAULT_STATION_TYPES, defaults.DEFAULT_STATION_ORDER,
+    { crawls:{params:[{name:'שם חדש'}]}, sprints:{params:[{quickNotes:[]}]} }, { 'שם חדש':'other' });
+  assert.equal(catalog.types.crawls.params[0].id, 'resilience');
+  assert.deepEqual(catalog.types.crawls.params[0].quickNotes, defaults.DEFAULT_STATION_TYPES.crawls.params[0].quickNotes);
+  assert.equal(catalog.types.sprints.params[0].name, defaults.DEFAULT_STATION_TYPES.sprints.params[0].name);
+  assert.deepEqual(catalog.types.sprints.params[0].quickNotes, []);
+});
+
+test('girls start as an exact independent copy of the effective boys catalog', () => {
+  const [boys, girls] = seedFormationCatalogs(baseline());
+  for (const id of boys.order) assert.deepEqual(girls.types[id], boys.types[id]);
+  girls.types.crawls.params[0].quickNotes.push('בנות בלבד');
+  assert.deepEqual(boys.types.crawls.params[0].quickNotes, ['תוכן מנהל']);
+  assert.equal(girls.types.combined.measure, 'reps');
+  assert.equal(girls.types.tentMarch.measure, 'general');
+  assert.deepEqual(girls.types.tentMarch.params, []);
+  assert.equal(girls.order.length, boys.order.length + 3);
+  assert.equal(catalogStationMap(girls)['18'], 'combined');
+});
+
+test('catalog rejects unsupported schemas, missing definitions and ambiguous trait ids', () => {
+  const [catalog] = seedFormationCatalogs(baseline());
+  assert.throws(() => validateCatalog({...catalog, schemaVersion:2}));
+  assert.throws(() => validateCatalog({...catalog, order:[...catalog.order, 'unknown']}));
+  catalog.types.crawls.params.push({...catalog.types.crawls.params[0]});
+  assert.throws(() => validateCatalog(catalog));
+});
+
+test('event type and revision must exactly match, never fall back to boys', () => {
+  const [, catalog] = seedFormationCatalogs(baseline());
+  const event = {formationConfigSchemaVersion:1, formationTypeId:'oketz_girls', formationTypeRevision:1};
+  assert.equal(assertEventCatalog(event, catalog), catalog);
+  assert.throws(() => assertEventCatalog({...event, formationTypeId:'oketz_boys'}, catalog));
+  assert.throws(() => assertEventCatalog({...event, formationTypeRevision:2}, catalog));
+});

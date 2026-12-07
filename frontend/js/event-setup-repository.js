@@ -13,6 +13,7 @@ import { planEventRoster, PROFILE_FIELDS } from './event-roster-plan.js';
 // הכפילות שמשאירה מגבלה ישנה אחרי שהעלו אותה במקום אחר.
 import { SCHEDULE_MAX_TEAMS as MAX_EVENT_TEAMS } from './schedule-model.js';
 import { scheduleIssues } from './schedule-model.js';
+import { assertEventCatalog, isTypedEvent, validateCatalog } from './formation-catalog.js';
 
 const BATCH_LIMIT = 450;
 
@@ -45,6 +46,14 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
   const eventRef = eventId => doc(db, 'events', String(eventId));
   const teamRef = (eventId, team) => doc(db, 'events', String(eventId), 'teams', String(team));
   const staffRef = (eventId, staffUid) => doc(db, 'events', String(eventId), 'staff', String(staffUid));
+  const configurationRef = eventId => doc(db, 'events', String(eventId), 'configuration', 'stations');
+  async function eventStationMap(eventId, event, fallback) {
+    if (!isTypedEvent(event)) return fallback;
+    const snapshot = await getDoc(configurationRef(eventId));
+    if (!snapshot.exists()) throw new Error('הגדרות התחנות של האירוע חסרות.');
+    const catalog = assertEventCatalog(event, snapshot.data());
+    return () => ({ ...catalog.stationMap });
+  }
 
   async function importCandidates(eventId, groups, source = {}, { onProgress = () => {} } = {}) {
     // Capture the revision before the collection reads. Another import during
@@ -61,6 +70,7 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
       getDocs(collection(db, 'events', String(eventId), 'candidateNumbers'))
     ]);
     const event = initialEvent.data();
+    const mapFactory = await eventStationMap(eventId, event, stationMapFactory);
     const plan = planEventRoster({ status:event.status, teams:snapshotRows(teamSnapshot),
       existing:snapshotRows(candidateSnapshot), groups, source,
       unassigned:snapshotRows(unassignedSnapshot), numberRegistry:snapshotRows(registrySnapshot) });
@@ -145,7 +155,7 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
               });
             }
             if (!team.previousTeam) transaction.set(teamRef(eventId, team.team), {
-              ...newEventTeamData(team.team, stationMapFactory(team.team), uid, serverTimestamp()),
+              ...newEventTeamData(team.team, mapFactory(team.team), uid, serverTimestamp()),
               participantIds:team.participantIds, rosterSource:team.rosterSource
             });
             else if (team.teamChanged) transaction.update(teamRef(eventId, team.team), {
@@ -193,12 +203,11 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
         .sort((left, right) => String(right.id).localeCompare(String(left.id)));
     },
 
-    async createDraft(name) {
+    async createDraft(name, { formationTypeId = '' } = {}) {
       const normalizedName = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 120);
       if (!normalizedName) throw new Error('יש להזין שם לאירוע.');
       const reference = doc(collection(db, 'events'));
-      await writeBatch(db)
-        .set(reference, {
+      const event = {
           name:normalizedName,
           status:EVENT_STATUSES.DRAFT,
           teamCount:0,
@@ -213,8 +222,25 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
           activatedBy:'',
           closedAt:null,
           closedBy:''
-        })
-        .commit();
+        };
+      if (formationTypeId) {
+        // Capture the published version and its independent event snapshot in
+        // one transaction. A concurrent template publication retries the read.
+        await runTransaction(db, async transaction => {
+          const head = await transaction.get(doc(db, 'formationTypes', formationTypeId));
+          if (!head.exists()) throw new Error('סוג הגיבוש טרם הוגדר.');
+          const version = await transaction.get(doc(db, 'formationTypes', formationTypeId, 'versions', String(head.data().revision)));
+          if (!version.exists()) throw new Error('גרסת סוג הגיבוש חסרה.');
+          const catalog = validateCatalog(version.data());
+          const typed = { ...event, formationTypeId, formationTypeRevision:head.data().revision, formationConfigSchemaVersion:1 };
+          assertEventCatalog(typed, catalog);
+          transaction.set(reference, typed);
+          transaction.set(configurationRef(reference.id), catalog);
+        });
+      } else {
+        // Retained for legacy clients/tools, not the new event creation UI.
+        await writeBatch(db).set(reference, event).commit();
+      }
       return reference.id;
     },
 
@@ -266,6 +292,7 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
       if (!eventSnapshot.exists() || ![EVENT_STATUSES.DRAFT, EVENT_STATUSES.ACTIVE].includes(eventSnapshot.data().status)) {
         throw new Error('לא ניתן לערוך צוותים באירוע במצב הנוכחי.');
       }
+      const mapFactory = await eventStationMap(eventId, eventSnapshot.data(), stationMapFactory);
       const existing = await getDocs(collection(db, 'events', String(eventId), 'teams'));
       const existingIds = new Set(existing.docs.map(item => item.id));
       // צוות שהוסר (active:false) ומבוקש שוב — מוחזר עם המועמדים שלו
@@ -290,7 +317,7 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
           throw new Error('צוות נוסף במקביל. יש לרענן ולנסות שוב.');
         }
         missingIds.forEach(team => transaction.set(teamRef(eventId, team),
-          newEventTeamData(team, typeof stationMapFactory === 'function' ? stationMapFactory(team) : {}, uid, serverTimestamp())
+          newEventTeamData(team, typeof mapFactory === 'function' ? mapFactory(team) : {}, uid, serverTimestamp())
         ));
         reactivatedIds.forEach(team => transaction.update(teamRef(eventId, team), {
           active:true, updatedAt:serverTimestamp(), updatedBy:uid
@@ -435,6 +462,11 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
         ]);
         if (!eventSnapshot.exists() || eventSnapshot.data().status !== EVENT_STATUSES.DRAFT) {
           throw new Error('רק אירוע טיוטה ניתן להפעלה.');
+        }
+        if (isTypedEvent(eventSnapshot.data())) {
+          const config = await transaction.get(configurationRef(eventId));
+          if (!config.exists()) throw new Error('הגדרות התחנות של האירוע חסרות.');
+          assertEventCatalog(eventSnapshot.data(), config.data());
         }
         if (!masterSnapshot.exists() || !masterSnapshot.data().rows?.length || scheduleIssues(masterSnapshot.data()).length) {
           throw new Error('יש לפרסם לו״ז תקין ולא ריק לפני הפעלת האירוע.');

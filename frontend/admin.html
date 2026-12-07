@@ -205,12 +205,19 @@
       <span class="collapsible-chevron" aria-hidden="true">▾</span>
     </summary>
     <div class="flex flex-center flex-between mb-12" style="gap:12px; flex-wrap:wrap; margin-top:12px">
+      <label for="formation-type-editor">סוג גיבוש</label>
+      <select id="formation-type-editor" class="role-sel" onchange="selectFormationType(this.value)">
+        <option value="">הגדרות ותיקות — אירועים קיימים</option>
+        <option value="oketz_boys">גיבוש עוקץ בנים</option>
+        <option value="oketz_girls">גיבוש עוקץ בנות</option>
+      </select>
       <select id="sttype-select" class="role-sel" onchange="onStTypeSelected(this.value)">
         <option value="">— בחר סוג תחנה —</option>
       </select>
     </div>
     <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px">
-      עריכת הנחיית התחנה, שמות הפרמטרים, ההערות המהירות וסוג המדידה. שינויים חלים על כל הצוותים.
+      עריכת הנחיית התחנה, שמות הפרמטרים, ההערות המהירות וסוג המדידה.
+      בסוגי הגיבוש החדשים השמירה מפרסמת גרסה לאירועים חדשים בלבד; אירועים שכבר נוצרו אינם משתנים.
       <b>הערות מהירות</b> — בטוח לשנות בכל עת. <b>שם פרמטר / מדידה</b> — משפיע גם על עמודות ה-Sheet.
     </p>
 
@@ -241,7 +248,7 @@
       <div class="section mb-12">
         <div class="flex flex-center flex-between mb-8" style="flex-wrap:wrap; gap:8px">
           <h3 style="margin:0">הנחיית התחנה</h3>
-          <button class="btn btn-ghost" onclick="resetStMarkingNote()"
+          <button id="reset-station-note" class="btn btn-ghost" onclick="resetStMarkingNote()"
                   style="font-size:12px; padding:5px 10px">↩ שחזר ברירת מחדל</button>
         </div>
         <p style="font-size:12px; color:var(--text-muted); margin-bottom:8px">
@@ -272,7 +279,7 @@
       <span class="collapsible-chevron" aria-hidden="true">▾</span>
     </summary>
     <p id="team-management-scope" style="font-size:12px; color:var(--text-muted); margin:12px 0 8px">
-      סדר התחנות של צוותי האירוע הפעיל. הצוותים והמועמדים עצמם מנוהלים
+      <span id="team-management-description">סדר התחנות של צוותי האירוע הפעיל. הצוותים והמועמדים עצמם מנוהלים</span>
       ב<a id="team-management-setup-link" href="event-setup.html">הגדרת האירוע</a>.
     </p>
     <div class="flex flex-center flex-between mb-12" style="gap:12px; flex-wrap:wrap">
@@ -470,6 +477,7 @@
 <script src="js/station-types.js"></script>
 
 <script type="module">
+  import { createFormationCatalogRepository, browserCatalogDefaults } from './js/formation-catalog-repository.js';
   import { showToast } from "./js/toast.js";
   import {
     isSessionExpired, isSessionEffectivelyRunning
@@ -532,6 +540,7 @@
       loadRaceCount(),
       // לפני מיפוי הצוותים והעורך — שמות מעודכנים
       loadStationTypesData().then(() => { initStTypeEditor(); initTeamManagement(); })
+        .catch(error => setStTypeStatus('טעינת ההגדרות נכשלה: ' + error.message + ' — בחר סוג לטעינה מחדש'))
     ]);
     markLoad('overview rendered');
     foreground.release();
@@ -1124,8 +1133,8 @@
     const team = String(race.team || '').padStart(2, '0');
     const station = String(race.station || '').padStart(2, '0');
     const stationTypeId = teamsById.get(team)?.stationMap?.[station] ||
-      STATION_ORDER[Number.parseInt(station, 10) - 1];
-    const params = stationTypesData[stationTypeId]?.params || [];
+      window.DEFAULT_STATION_ORDER[Number.parseInt(station, 10) - 1];
+    const params = (legacyStationTypesData || {})[stationTypeId]?.params || [];
     return Object.fromEntries(params
       .filter(param => param?.name && param?.id)
       .map(param => [param.name, param.id]));
@@ -1137,6 +1146,12 @@
       const raceSnapshot = await transaction.get(raceRef);
       if (!raceSnapshot.exists()) return false;
       const race = raceSnapshot.data();
+      if (race.eventId) {
+        const eventSnapshot = await transaction.get(doc(db, 'events', race.eventId));
+        if (eventSnapshot.exists() && eventSnapshot.data().formationConfigSchemaVersion) {
+          throw new Error('אירוע עם סוג גיבוש אינו תומך בהמרת הערכות מהמבנה הוותיק.');
+        }
+      }
       if (race.evaluationSchemaVersion === EVALUATION_SCHEMA_VERSION &&
           (!Array.isArray(race.tags) || race.tags.length === 0)) return false;
 
@@ -1467,9 +1482,16 @@
   let currentTeamData   = { stationMap: {} };
 
   // סוגי תחנות — עותק ניתן לעריכה; נטען מ-settings/stationTypes אם קיים, אחרת ברירת מחדל
-  const STATION_ORDER = window.DEFAULT_STATION_ORDER || [];
+  let STATION_ORDER = window.DEFAULT_STATION_ORDER || [];
   const deepClone = (o) => JSON.parse(JSON.stringify(o || {}));
   let stationTypesData = deepClone(window.DEFAULT_STATION_TYPES);
+  const catalogs = createFormationCatalogRepository(db, browserCatalogDefaults());
+  let templateCatalog = null;
+  let templateBaseline = null;
+  let templateLoadToken = 0;
+  let templateBusy = true;
+  let teamCatalog = null;
+  let legacyStationTypesData = null;
 
   function ensureStationParameterIds() {
     const known = window.TRAIT_IDS_BY_NAME || {};
@@ -1484,19 +1506,50 @@
   }
 
   async function loadStationTypesData() {
-    try {
-      const snap = await getDoc(doc(db, 'settings', 'stationTypes'));
-      if (snap.exists() && snap.data().types && typeof snap.data().types === 'object') {
-        const defaults = deepClone(window.DEFAULT_STATION_TYPES);
-        const savedTypes = deepClone(snap.data().types);
-        stationTypesData = { ...defaults };
-        Object.entries(savedTypes).forEach(([id, saved]) => {
-          stationTypesData[id] = { ...(defaults[id] || {}), ...(saved || {}) };
-        });
-      }
-    } catch (e) { /* נשארים עם ברירת המחדל */ }
+    const token = ++templateLoadToken;
+    const catalog = await catalogs.loadEvent({});
+    if (token !== templateLoadToken) return;
+    stationTypesData = catalog.types;
+    STATION_ORDER = catalog.order;
     ensureStationParameterIds();
+    legacyStationTypesData = deepClone(stationTypesData);
+    templateBaseline = deepClone(stationTypesData);
+    templateBusy = false;
   }
+
+  window.selectFormationType = async typeId => {
+    if (!templateBusy && templateBaseline && JSON.stringify(stationTypesData) !== JSON.stringify(templateBaseline) &&
+        !confirm('יש שינויים שלא נשמרו. לעבור לסוג גיבוש אחר ולבטל אותם?')) {
+      document.getElementById('formation-type-editor').value = templateCatalog?.formationTypeId || '';
+      return;
+    }
+    const token = ++templateLoadToken;
+    templateBusy = true;
+    document.getElementById('sttype-editor').style.display = 'none';
+    document.getElementById('sttype-select').disabled = true;
+    setStTypeStatus('טוען הגדרות…');
+    try {
+      let next;
+      if (typeId) {
+        await catalogs.initialize(currentAdmin.uid);
+        next = await catalogs.loadType(typeId);
+      } else next = await catalogs.loadEvent({});
+      if (token !== templateLoadToken) return;
+      templateCatalog = typeId ? next : null;
+      stationTypesData = next.types;
+      templateBaseline = deepClone(next.types);
+      document.getElementById('reset-station-note').textContent = typeId ? '↩ שחזר הנחיה מהגרסה שנטענה' : '↩ שחזר ברירת מחדל';
+      STATION_ORDER = next.order;
+      if (!typeId) legacyStationTypesData = deepClone(next.types);
+      templateBusy = false;
+      document.getElementById('sttype-select').disabled = false;
+      initStTypeEditor();
+      window.onStTypeSelected(currentStType && stationTypesData[currentStType] ? currentStType : '');
+      setStTypeStatus(typeId ? `גרסה ${next.revision} · השמירה תחול על אירועים חדשים` : 'הגדרות ותיקות');
+    } catch (error) {
+      if (token === templateLoadToken) setStTypeStatus('הטעינה נכשלה: ' + error.message + ' — בחר סוג לטעינה מחדש');
+    }
+  };
 
   function pad2(n) { return String(n).padStart(2, '0'); }
 
@@ -1554,7 +1607,9 @@
   // ברירת המחדל נשארת זמינה גם אחרי עריכה — אחרת ניסוח מקורי שנמחק אבוד.
   window.resetStMarkingNote = () => {
     if (!currentStType) return;
-    const original = String(window.DEFAULT_STATION_TYPES?.[currentStType]?.markingNote || '');
+    const baseline = templateCatalog ? templateBaseline : window.DEFAULT_STATION_TYPES;
+    if (!baseline?.[currentStType]) return;
+    const original = String(baseline[currentStType].markingNote || '');
     stationTypesData[currentStType].markingNote = original;
     document.getElementById('sttype-markingnote').value = original;
     setStTypeStatus(original ? 'שוחזרה ברירת המחדל — שינויים לא שמורים'
@@ -1628,18 +1683,33 @@
   };
 
   window.saveStTypes = async () => {
+    if (templateBusy) { showToast('יש להמתין לטעינת ההגדרות.', 'error'); return; }
+    templateBusy = true;
+    document.getElementById('formation-type-editor').disabled = true;
+    document.getElementById('sttype-editor').inert = true;
     setStTypeStatus('שומר…');
     try {
-      await setDoc(doc(db, 'settings', 'stationTypes'),
-        { types: stationTypesData, updatedAt: serverTimestamp(), updatedBy: currentAdmin?.uid || '' },
-        { merge: true });
+      ensureStationParameterIds();
+      if (templateCatalog) {
+        templateCatalog = await catalogs.publish({ ...templateCatalog, types:stationTypesData }, currentAdmin.uid);
+        stationTypesData = templateCatalog.types;
+        templateBaseline = deepClone(stationTypesData);
+      } else {
+        await setDoc(doc(db, 'settings', 'stationTypes'),
+          { types: stationTypesData, updatedAt: serverTimestamp(), updatedBy: currentAdmin?.uid || '' }, { merge: true });
+        legacyStationTypesData = deepClone(stationTypesData);
+        templateBaseline = deepClone(stationTypesData);
+      }
       showToast('סוגי התחנות נשמרו ✓', 'success');
       setStTypeStatus('נשמר');
       initStTypeEditor();       // רענון שמות בדרופדאון
-      if (currentTeamNumber) renderStationMap(); // רענון שמות במיפוי הצוות
     } catch (e) {
       showToast('שגיאה בשמירה: ' + e.message, 'error');
       setStTypeStatus('שמירה נכשלה');
+    } finally {
+      templateBusy = false;
+      document.getElementById('formation-type-editor').disabled = false;
+      document.getElementById('sttype-editor').inert = false;
     }
   };
 
@@ -1663,6 +1733,11 @@
       }
       document.getElementById('team-management-setup-link').href =
         `event-setup.html?eventId=${encodeURIComponent(event.id)}#candidates-card`;
+      teamCatalog = await catalogs.loadEvent(event);
+      teamCatalog.typedEvent = Boolean(event.formationTypeId);
+      document.getElementById('team-management-description').textContent = teamCatalog.typedEvent
+        ? 'תחנות האירוע נקבעו בעת יצירתו. שינויי שיבוץ ומסלולים נעשים בלו״ז, בלי לשנות את זהות התחנות.'
+        : 'סדר התחנות באירוע הפעיל';
       const snapshot = await getDocs(collection(db, 'events', event.id, 'teams'));
       snapshot.docs.filter(item => item.data().active !== false)
         .map(item => item.id).sort((a, b) => Number(a) - Number(b))
@@ -1706,18 +1781,20 @@
     const container = document.getElementById('station-map-list');
     if (!container) return;
     const map = currentTeamData.stationMap || {};
-    const count = STATION_ORDER.length;
+    const order = teamCatalog?.order || [];
+    const types = teamCatalog?.types || {};
+    const count = order.length;
     let html = '';
     for (let i = 1; i <= count; i++) {
       const slot = pad2(i);
-      const selectedId = map[slot] || STATION_ORDER[i - 1]; // ברירת מחדל = הסדר הרגיל
-      const opts = STATION_ORDER.map(id =>
-        `<option value="${id}" ${id === selectedId ? 'selected' : ''}>${escHtml(stationTypesData[id].name)}</option>`
+      const selectedId = map[slot] || order[i - 1];
+      const opts = order.map(id =>
+        `<option value="${id}" ${id === selectedId ? 'selected' : ''}>${escHtml(types[id].name)}</option>`
       ).join('');
       html += `
         <div class="station-name-row">
           <span class="station-id">${slot}</span>
-          <select class="role-sel" data-slot="${slot}" style="flex:1; min-width:180px"
+          <select class="role-sel" data-slot="${slot}" style="flex:1; min-width:180px" ${teamCatalog?.typedEvent ? 'disabled' : ''}
                   onchange="onStationMapChange()">${opts}</select>
         </div>`;
     }
@@ -1734,6 +1811,7 @@
   }
 
   window.saveTeam = async () => {
+    if (teamCatalog?.typedEvent) { showToast('מיפוי התחנות קבוע באירוע זה. את השיבוץ עורכים בלו״ז.', 'info'); return; }
     if (!currentTeamNumber || !teamManagementEventId) { showToast('לא נבחר צוות', 'error'); return; }
     const stationMap = collectStationMapFromUI();
     const previous = currentTeamData.stationMap || {};
@@ -1743,7 +1821,7 @@
     const used = Object.values(stationMap);
     const dups = used.filter((v, i) => used.indexOf(v) !== i);
     if (dups.length) {
-      const names = [...new Set(dups)].map(id => stationTypesData[id]?.name || id).join(', ');
+      const names = [...new Set(dups)].map(id => teamCatalog?.types[id]?.name || id).join(', ');
       if (!confirm('שים לב: התחנות הבאות משויכות ליותר ממספר אחד — ' + names + '.\nלשמור בכל זאת?')) {
         setSaveStatus('לא נשמר');
         return;
@@ -1794,7 +1872,7 @@
   // גיבוש תשאיר אותו מאחור בשקט.
   const PURGE_EVENT_SUBCOLLECTIONS = [
     'candidates', 'candidateStatusEvents', 'dropoutRecommendations',
-    'teams', 'schedule', 'teamSchedules', 'scheduleRevisions', 'staff', 'artifacts', 'rosterImports',
+    'teams', 'schedule', 'teamSchedules', 'scheduleRevisions', 'staff', 'artifacts', 'rosterImports', 'configuration',
     // קליטת מועמדים: מועמדים כלליים (ללא צוות), רישום המספרים והמונה
     'unassignedCandidates', 'candidateNumbers', 'intake',
     // הודעות פנימיות ומצב הקריאה של כל משתמש
