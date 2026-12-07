@@ -12,7 +12,7 @@ import { doc, getDoc, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.7
 import { CLEARANCE_LABELS, clearanceStatusLabel, padTeam } from './formation-operations-model.js';
 import {
   UNASSIGNED_TEAM, buildIntakeRoster, filterIntakeRoster, intakeErrorMessage, intakeTeamLabel,
-  maxParticipantNumber, moveBlockedMessage, nationalIdOwner, prepareIntakeProfile
+  maxParticipantNumber, moveBlockedMessage, nationalIdOwner, prepareIntakeProfile, teamFullMessage
 } from './intake-model.js';
 import { IntakeMoveBlockedError, createIntakeRepository } from './intake-repository.js';
 import { ROLES, canManageIntake, destinationForRole, roleLabel } from './roles.js';
@@ -315,6 +315,9 @@ async function moveRow(key, button) {
   if (!row || !editor) return;
   const target = editor.querySelector('[data-field="moveTarget"]').value;
   if (target === row.team) return;
+  // צוות מלא — מודיעים מיד, בלי לשאול "להעביר?" על העברה שתיחסם
+  const full = teamFullMessage(teams, target);
+  if (full) { editorError(editor, full); return; }
   const name = row.fullName && row.fullName !== '0' ? ` (${row.fullName})` : '';
   button.disabled = true;
   button.textContent = 'בודק…';
