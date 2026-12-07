@@ -3,8 +3,20 @@ import assert from 'node:assert/strict';
 import {
   buildIntakeRoster, candidateDataReasons, filterIntakeRoster, firstNumberToTry, intakeErrorMessage,
   intakeTeamLabel, maxParticipantNumber, moveBlockedMessage, nationalIdOwner, prepareIntakeProfile,
-  rosterWith, rosterWithout
+  rosterWith, rosterWithout, teamFullMessage
 } from '../frontend/js/intake-model.js';
+
+test('a move into a full team is refused before asking for confirmation', () => {
+  const ids = count => Array.from({ length: count }, (_, i) => String(i + 1));
+  const teams = [{ id: '01', participantIds: ids(20) }, { id: '02', participantIds: ids(19) }];
+  // same wording as the transaction's own check (intake-repository assertTeamAccepts)
+  assert.equal(teamFullMessage(teams, '01'), 'בצוות 1 כבר 20 מועמדים. בחר צוות אחר או "כללי".');
+  assert.equal(teamFullMessage(teams, '2'), '');
+  // moving to "general" never fills up; an unknown team is left to the transaction
+  assert.equal(teamFullMessage(teams, ''), '');
+  assert.equal(teamFullMessage(teams, '07'), '');
+  assert.equal(teamFullMessage(null, '01'), '');
+});
 
 test('manual intake normalizes fields exactly like the Excel import', () => {
   const { profile, errors } = prepareIntakeProfile({

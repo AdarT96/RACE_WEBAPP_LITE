@@ -294,7 +294,7 @@
         <h3 class="mb-8">📍 סדר התחנות עבור הצוות</h3>
         <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px">
           לכל מספר תחנה בחר איזה סוג תחנה יושב בו — כל צוות יכול לעבור את התחנות בסדר אחר.
-          כל 17 התחנות צריכות להופיע פעם אחת.
+          כל <span id="station-map-count"></span> התחנות צריכות להופיע פעם אחת.
         </p>
         <div id="station-map-list"></div>
       </div>
@@ -1784,6 +1784,9 @@
     const order = teamCatalog?.order || [];
     const types = teamCatalog?.types || {};
     const count = order.length;
+    // מספר התחנות בא מקטלוג האירוע (17 בבנים, 20 בבנות) — לא מספר קבוע בטקסט
+    const countLabel = document.getElementById('station-map-count');
+    if (countLabel) countLabel.textContent = count ? String(count) : '';
     let html = '';
     for (let i = 1; i <= count; i++) {
       const slot = pad2(i);

@@ -18,6 +18,13 @@ export function stationOutsideSchedule(projection, stationId) {
   return scheduled.size > 0 && Boolean(stationId) && !scheduled.has(String(stationId));
 }
 
+// תווית תחנה ברשימה הנפתחת. גיבוש בנות כולל 20 תחנות בקטלוג, ורק חלקן בלו״ז —
+// תחנה שאינה בלו״ז של הצוות מסומנת, כדי שבחירה בה תהיה מכוונת.
+export function stationOptionLabel(stationId, name, projection) {
+  const base = `${stationId} — ${name}`;
+  return stationOutsideSchedule(projection, stationId) ? `${base} · לא בלו״ז` : base;
+}
+
 export function resolveInitialStation({
   explicitStation = '', runningStation = '', scheduleProjection = null,
   savedStation = '', availableStations = [], now = new Date()

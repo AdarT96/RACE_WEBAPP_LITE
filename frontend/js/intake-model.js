@@ -33,6 +33,18 @@ export function intakeTeamLabel(team) {
   return normalized ? `צוות ${Number(normalized)}` : 'כללי (ללא צוות)';
 }
 
+// בדיקה מוקדמת בצד הלקוח, לפני שמבקשים אישור להעברה: צוות מלא נחסם ממילא
+// בטרנזקציה (assertTeamAccepts), אבל אז המשתמש כבר אישר העברה שלא תתבצע.
+// מחזיר את אותה הודעה כמו הטרנזקציה, או '' כשאין מה לחסום מהמידע שבדף.
+export function teamFullMessage(teams, target) {
+  const team = normalizeIntakeTeam(target);
+  if (!team) return '';
+  const record = (Array.isArray(teams) ? teams : []).find(item => padTeam(item?.teamNumber || item?.id) === team);
+  const size = Array.isArray(record?.participantIds) ? record.participantIds.length : 0;
+  return size >= MAX_TEAM_CANDIDATES
+    ? `ב${intakeTeamLabel(team)} כבר ${MAX_TEAM_CANDIDATES} מועמדים. בחר צוות אחר או "כללי".` : '';
+}
+
 export function intakeRowKey(team, participantId) {
   return `${normalizeIntakeTeam(team) || 'general'}:${normalizeParticipantId(participantId)}`;
 }

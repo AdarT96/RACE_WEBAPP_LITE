@@ -19,12 +19,15 @@
     }
     .station-header .picker {
       display: flex; align-items: center; gap: 8px;
+      min-width: 0; max-width: 100%;
     }
     .station-header select {
       min-height: 44px;
       padding: 8px 12px; background: var(--surface);
       border: 1px solid var(--border); border-radius: 8px;
       color: var(--text); font-size: 15px; min-width: 120px;
+      /* תווית ארוכה ("· לא בלו״ז") לא מרחיבה את הבחירה מעבר למסך — הטקסט נחתך בתוכה */
+      max-width: 100%; text-overflow: ellipsis;
     }
     .station-header .team-fixed {
       font-size: 20px; font-weight: 800; color: var(--accent);
@@ -1183,7 +1186,7 @@
     activeParticipantIds, clearanceStatusLabel, dropoutReasonLabel, normalizeCandidateRecord
   } from "./js/formation-operations-model.js";
   import { createFormationOperationsRepository } from "./js/formation-operations-repository.js";
-  import { evaluationTargetFromSearch, resolveInitialStation, stationOutsideSchedule } from "./js/app-navigation-model.js";
+  import { evaluationTargetFromSearch, resolveInitialStation, stationOptionLabel, stationOutsideSchedule } from "./js/app-navigation-model.js";
   import { initCollapsibleCards } from "./js/collapsible-cards.js";
   import {
     arrivalEntriesInOrder, moveParticipantInOrder
@@ -1954,6 +1957,7 @@
       selectedStation = initialStation.stationId || availableStations[0] || null;
       stationSel.value = selectedStation || '';
       if (selectedStation) localStorage.setItem('lite:lastStation', selectedStation);
+      warnIfStationOutsideSchedule(selectedStation);
     }
 
     if (selectedTeam) {
@@ -2218,8 +2222,15 @@
     if (!sel) return;
     Array.from(sel.options).forEach(opt => {
       const id = opt.value;
-      opt.textContent = id + ' — ' + stationDisplayName(id, teamData);
+      opt.textContent = stationOptionLabel(id, stationDisplayName(id, teamData), teamScheduleProjection);
     });
+  }
+
+  // אותה אזהרה כמו בבחירה ידנית, גם כשהתחנה הגיעה מקישור ישיר או מהבחירה הקודמת.
+  function warnIfStationOutsideSchedule(stationId) {
+    if (stationOutsideSchedule(teamScheduleProjection, stationId)) {
+      showToast(`תחנה ${stationId} אינה בלו״ז של הצוות — ודא שזו התחנה הנכונה`, 'info');
+    }
   }
 
   // ═════════ Team / Station change ═════════
@@ -2235,16 +2246,16 @@
       renderIdlePlaceholder('בחר צוות ותחנה כדי להתחיל.');
       return;
     }
-    await loadTeamData(selectedTeam);
+    // הלו״ז של הצוות החדש — אחרת סימון "לא בלו״ז" והאזהרה נשארים של הצוות הקודם
+    const [, projection] = await Promise.all([loadTeamData(selectedTeam), loadTeamScheduleProjection(selectedTeam)]);
+    teamScheduleProjection = projection;
     refreshStationDropdownLabels();
     await loadCurrentSession();
   };
 
   window.onStationChange = async (v) => {
     stationChosenByUser = true;
-    if (stationOutsideSchedule(teamScheduleProjection, v)) {
-      showToast(`תחנה ${v} אינה בלו״ז של הצוות — ודא שזו התחנה הנכונה`, 'info');
-    }
+    warnIfStationOutsideSchedule(v);
     await commitPendingReps();
     selectedStation = v;
     localStorage.setItem('lite:lastStation', v);

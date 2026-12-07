@@ -5,7 +5,7 @@ import {
   nextScheduleEntry, recommendedStationFromProjection, scheduleEntryAt, scheduleIssues, scheduleOpeningEntry
 } from '../frontend/js/schedule-model.js';
 import { stationIntensityFor } from '../frontend/js/station-intensity.js';
-import { evaluationTargetFromSearch, resolveInitialStation, stationOutsideSchedule } from '../frontend/js/app-navigation-model.js';
+import { evaluationTargetFromSearch, resolveInitialStation, stationOptionLabel, stationOutsideSchedule } from '../frontend/js/app-navigation-model.js';
 
 function masterSchedule() {
   return normalizeSchedule({
@@ -134,6 +134,14 @@ test('a station outside the team schedule is flagged; no schedule flags nothing'
   assert.equal(stationOutsideSchedule(null, '07'), false);
   assert.equal(stationOutsideSchedule({ entries: [] }, '07'), false);
   assert.equal(stationOutsideSchedule(projection, ''), false);
+});
+
+test('station dropdown labels mark stations outside the team schedule only', () => {
+  const projection = buildTeamScheduleProjection(masterSchedule(), '01');
+  assert.equal(stationOptionLabel('04', 'ספרינטים', projection), '04 — ספרינטים');
+  assert.equal(stationOptionLabel('07', 'תרגיל כושר דינמי', projection), '07 — תרגיל כושר דינמי · לא בלו״ז');
+  // without a published schedule nothing is marked
+  assert.equal(stationOptionLabel('07', 'תרגיל כושר דינמי', null), '07 — תרגיל כושר דינמי');
 });
 
 test('station intensity remains descriptive metadata without a load policy', () => {
