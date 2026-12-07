@@ -1154,6 +1154,7 @@
 <script src="js/station-types.js"></script>
 
 <script type="module">
+  import { createFormationCatalogRepository, browserCatalogDefaults } from './js/formation-catalog-repository.js';
   import {
     DEFAULT_SESSION_LIMIT_SECONDS,
     timestampToMs as tsToMs,
@@ -1172,6 +1173,7 @@
     generalStationRace, isGeneralStationRace, isGeneralStationType, parseGeneralStationRaceId, stationAssessmentRace, stationNoteRaceId, traitIdFor
   } from "./js/evaluation-model.js";
   import { createEvaluationRepository } from "./js/evaluation-repository.js";
+  import { CATALOG_WRITE_FIELD } from './js/formation-catalog.js';
   import { createArrivalRepository } from "./js/arrival-repository.js";
   import { createArrivalController } from "./js/arrival-controller.js";
   import { shouldFollowNewRound, viewedRoundId } from "./js/round-navigation-model.js";
@@ -1288,30 +1290,14 @@
   let repsSaveTimer = null;
   let repsSavePromise = null;
 
-  // סוגי תחנות — ברירת מחדל מ-station-types.js, נדרסים ע"י settings/stationTypes אם קיים
-  let stationTypes = (typeof window !== 'undefined' && window.DEFAULT_STATION_TYPES) || {};
+  // סוגי תחנות מתוך עותק האירוע; אירוע ותיק בלבד ממשיך להשתמש בהגדרות הכלליות.
+  let stationTypes = {};
   let stationOrder = (typeof window !== 'undefined' && window.DEFAULT_STATION_ORDER) || [];
 
-  async function loadStationTypes() {
-    try {
-      const snap = await getDoc(doc(db, 'settings', 'stationTypes'));
-      if (snap.exists()) {
-        const data = snap.data();
-        if (data && data.types && typeof data.types === 'object') {
-          Object.entries(data.types).forEach(([id, saved]) => {
-            const defaults = stationTypes[id] || {};
-            const merged = { ...defaults, ...(saved || {}) };
-            if (Array.isArray(saved?.params)) {
-              merged.params = saved.params.map((param, index) => ({
-                ...(defaults.params?.[index] || {}), ...param,
-                id: param.id || defaults.params?.[index]?.id || traitIdFor(param)
-              }));
-            }
-            stationTypes[id] = merged;
-          });
-        }
-      }
-    } catch (e) { /* נשארים עם ברירת המחדל */ }
+  async function loadStationTypes(event) {
+    const catalog = await createFormationCatalogRepository(db, browserCatalogDefaults()).loadEvent(event);
+    stationTypes = catalog.types;
+    stationOrder = catalog.order;
   }
 
   function privacyIsComplete(data) {
@@ -1381,7 +1367,7 @@
     return isGeneralStationType(currentStationType());
   }
   function supportsRoundTabs() {
-    return ['sprints', 'stretcher'].includes(currentStationType()?.id);
+    return currentStationType()?.measure === 'place';
   }
   function measureInputMode(st) {
     return st?.measureInput === 'manual' ? 'manual' : 'tap';
@@ -1786,7 +1772,14 @@
       return;
     }
     currentUser = { ...data, uid: user.uid };
-    initApp();
+    initApp().catch(error => {
+      foreground.release();
+      selectedTeam = null;
+      selectedStation = null;
+      document.getElementById('station-select').disabled = true;
+      document.getElementById('team-select').disabled = true;
+      showBlockingWarn('טעינת האפליקציה נכשלה: ' + errorText(error) + ' — בדוק קליטה ורענן כדי לנסות שוב.');
+    });
     // הודעות פנימיות: הפעמון נבנה מיד, המאזינים מתחילים אחרי הצגת הסבב
     messageCenter?.dispose();
     messageCenter = mountMessageCenter({
@@ -1855,18 +1848,21 @@
     foreground.background(subscribeToQuickTags);
     // שמירת הערכה לא ממתינה לשרת (עובדת גם בלי קליטה); כשל מאוחר מגיע לכאן
     evaluationRepository = createEvaluationRepository(db, currentUser, {
+      catalogAware:true,
       onWriteError: error => showToast('שמירת ההערכה נכשלה: ' + errorText(error), 'error')
     });
     arrivalRepository = createArrivalRepository(db, currentUser, evaluatorArrivalStateForRace, {
+      catalogAware:true,
       onWriteError: error => showToast('סדר ההגעה לא נשמר בשרת: ' + errorText(error) + ' — רענן את הדף.', 'error')
     });
     privateNotesRepository = createPrivateNotesRepository(db, currentUser, () => activeFormationEvent?.id);
     formationRepository = createFormationOperationsRepository(db, currentUser);
     // סוגי תחנות (עריכות מנהל) — לפני טעינת הסבב כדי שהפרמטרים יהיו מעודכנים.
     // שלוש הקריאות בלתי תלויות ויוצאות יחד.
-    [, , activeFormationEvent] = await Promise.all([
-      loadStationTypes(), loadPrivacyState(), formationRepository.getActiveEvent()
+    [, activeFormationEvent] = await Promise.all([
+      loadPrivacyState(), formationRepository.getActiveEvent()
     ]);
+    if (activeFormationEvent) await loadStationTypes(activeFormationEvent);
     markLoad('event, station types and privacy loaded');
     // המנוי רק מגיב לשינוי אחרי הקריאה הראשונה, ולכן אינו מפספס דבר כשהוא נדחה
     foreground.background(subscribeToPrivacyState);
@@ -1882,7 +1878,7 @@
     // Populate station selector
     const stationSel = document.getElementById('station-select');
     stationSel.innerHTML = '';
-    const stCount = APP_CONFIG.stationCount || 8;
+    const stCount = stationOrder.length;
     for (let i = 1; i <= stCount; i++) {
       const id = pad2(i);
       const opt = document.createElement('option');
@@ -3010,6 +3006,7 @@
       const snap = await transaction.get(raceRef);
       if (!snap.exists() || !isSessionExpired({ id: snap.id, ...snap.data() })) return false;
       transaction.update(raceRef, {
+        [CATALOG_WRITE_FIELD]: serverTimestamp(),
         status: 'stopped',
         endedAt: serverTimestamp(),
         endedBy: currentUser.uid,
@@ -3096,6 +3093,7 @@
     )));
     if (participants.length === 0) { showToast('אין מועמדים פעילים בצוות', 'error'); return; }
     const raceData = {
+      [CATALOG_WRITE_FIELD]: serverTimestamp(),
       eventId:   activeFormationEvent.id,
       team:      selectedTeam,
       station:   selectedStation,
@@ -3113,6 +3111,7 @@
       const batch = writeBatch(db);
       if (includePrevious && previousRaceRef) {
         batch.update(previousRaceRef, {
+          [CATALOG_WRITE_FIELD]: serverTimestamp(),
           status: 'stopped', endedAt: serverTimestamp(), endedBy: currentUser.uid, endedReason: 'time_limit'
         });
       }
@@ -3160,7 +3159,7 @@
       const withdrawn = participants.filter((participantId, index) => snapshots[index].exists() &&
         normalizeCandidateRecord(snapshots[index].data(), { team, participantId }).status === CANDIDATE_STATUSES.WITHDRAWN);
       if (!withdrawn.length) return;
-      await updateDoc(raceRef, { participantIds: participants.filter(participantId => !withdrawn.includes(participantId)) });
+      await updateDoc(raceRef, { [CATALOG_WRITE_FIELD]: serverTimestamp(), participantIds: participants.filter(participantId => !withdrawn.includes(participantId)) });
       showToast('הוסר מהסבב מועמד שנשר: ' + withdrawn.join(', '), 'info');
     } catch (error) {
       console.warn('[start] background candidate check failed', error);
@@ -3426,6 +3425,7 @@
       // שמירה ישירה (כמו בהתחלה): זמן הסיום נקבע כשהשרת מקבל אותה. סבב שכבר
       // הסתיים נדחה בחוקים (מעבר מ"רץ" ל"עצור" בלבד).
       await updateDoc(raceRef, {
+        [CATALOG_WRITE_FIELD]: serverTimestamp(),
         status:  'stopped',
         endedAt: serverTimestamp(),
         endTappedAt: Timestamp.fromMillis(tappedAt),
@@ -3673,7 +3673,10 @@
   function renderStationParams(st) {
     const box = document.getElementById('sn-params');
     if (!box) return;
-    if (!st || !Array.isArray(st.params) || st.params.length === 0) { box.innerHTML = ''; return; }
+    if (!st || !Array.isArray(st.params) || st.params.length === 0) {
+      box.textContent = st && activeFormationEvent?.formationTypeId ? 'מדדי ההערכה לתחנה זו טרם הוגדרו. ניתן לתעד תצפיות אישיות.' : '';
+      return;
+    }
     const myScores = selectedTag()?.scores || {};
     box.innerHTML = st.params.map((p, pi) => {
       const cur = Number(myScores[traitIdFor(p)] || 0);
@@ -3884,6 +3887,13 @@
   // כל בדיקות הקבצים בבקשות מעטות במקום בקשה לכל צוות/מעריך. מקטעים כדי
   // להישאר הרבה מתחת לתקרת 6 הדקות של Apps Script (יצירת קובץ אורכת שניות).
   const ENSURE_FILES_CHUNK = 25;
+  async function requireFormationExportSupport(rows) {
+    if (!rows.some(row => row.formation_config_schema_version !== undefined)) return;
+    if (!(await sheetsFeatures()).includes('formation_catalog_v1')) {
+      sheetsFeaturesPromise = null;
+      throw new Error('יש לעדכן את פריסת Google Apps Script לתמיכה בסוגי גיבוש לפני הייצוא. הנתונים נשארו באפליקציה.');
+    }
+  }
   async function ensureFilesBatched(teams, evaluators, onProgress) {
     const eventId = activeFormationEvent?.id || '';
     const eventName = activeFormationEvent?.name || '';
@@ -3927,6 +3937,7 @@
   }
 
   async function ensureFilesExist(rows, onProgress) {
+    await requireFormationExportSupport(rows);
     const { teams, evaluators } = filesNeededFor(rows);
     const total = teams.length + evaluators.length;
     if (total > 0 && (await sheetsFeatures()).includes('ensure_files')) {
@@ -3995,6 +4006,7 @@
 
   async function sendRowsBatched(rows, onProgress) {
     if (rows.length === 0) return { ok: 0, problems: [] };
+    await requireFormationExportSupport(rows);
 
     const byTeam = groupRowsByTeam(rows);
     const problems = new Map();
@@ -4113,6 +4125,11 @@
 
       const row = {
         eventId:        String(first.eventId || activeFormationEvent?.id || ''),
+        ...(activeFormationEvent?.formationTypeId ? {
+          formation_config_schema_version: activeFormationEvent.formationConfigSchemaVersion,
+          formation_type_id: activeFormationEvent.formationTypeId,
+          formation_type_revision: activeFormationEvent.formationTypeRevision
+        } : {}),
         id:             pidRaw,
         team:           String(first.team || ''),
         station:        String(first.station || ''),

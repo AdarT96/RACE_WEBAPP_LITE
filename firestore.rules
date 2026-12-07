@@ -181,6 +181,15 @@ service cloud.firestore {
     // Schema checks come before privacyMigrationComplete(): a schema-2 race
     // settles the condition itself, so settings/evaluationPrivacy is read
     // (and billed) only for legacy races.
+    // Compatibility fence, not authentication: old partial updates preserve the
+    // previous stamp and are rejected. Offline transforms resolve at commit time.
+    function catalogAwareWrite(eventId) {
+      return !(eventId is string) || eventId == '' ||
+        !exists(/databases/$(database)/documents/events/$(eventId)) ||
+        get(/databases/$(database)/documents/events/$(eventId)).data.get('formationConfigSchemaVersion', 0) == 0 ||
+        request.resource.data.get('catalogCheckedAt', null) == request.time;
+    }
+
     match /races/{raceId} {
       allow read: if isAdmin() ||
         ((isApprovedRole('operator') || isApprovedRole('evaluator')) && isOwnTeam(resource.data.team) &&
@@ -192,10 +201,10 @@ service cloud.firestore {
         (isApprovedRole('adjutant') && resource.data.evaluationSchemaVersion == 2 &&
          resource.data.eventId is string && isActiveEvent(resource.data.eventId));
 
-      allow create: if isAdmin() ||
+      allow create: if catalogAwareWrite(request.resource.data.get('eventId', '')) && (isAdmin() ||
         (isApprovedRole('operator') && isOwnTeam(request.resource.data.team) &&
          request.resource.data.keys()
-           .hasOnly(['eventId', 'team', 'station', 'round', 'status', 'startedAt', 'startTappedAt', 'startedBy', 'participantIds', 'tags', 'timeLimitSeconds', 'evaluationSchemaVersion']) &&
+           .hasOnly(['eventId', 'team', 'station', 'round', 'status', 'startedAt', 'startTappedAt', 'startedBy', 'participantIds', 'tags', 'timeLimitSeconds', 'evaluationSchemaVersion', 'catalogCheckedAt']) &&
          (!request.resource.data.keys().hasAny(['startTappedAt']) || request.resource.data.startTappedAt is timestamp) &&
          request.resource.data.keys().hasAll(['eventId', 'team', 'station', 'round', 'status', 'startedAt', 'startedBy', 'participantIds', 'tags']) &&
          request.resource.data.eventId is string && isActiveEvent(request.resource.data.eventId) &&
@@ -214,14 +223,16 @@ service cloud.firestore {
          (!request.resource.data.keys().hasAny(['timeLimitSeconds']) ||
            (request.resource.data.timeLimitSeconds is int &&
             request.resource.data.timeLimitSeconds in [1800, 2400])) &&
-         request.resource.data.tags is list && request.resource.data.tags.size() == 0);
+         request.resource.data.tags is list && request.resource.data.tags.size() == 0));
 
-      allow update: if isAdmin();
+      allow update: if isAdmin() && catalogAwareWrite(resource.data.get('eventId', '')) &&
+        catalogAwareWrite(request.resource.data.get('eventId', ''));
 
       // Commander: forward-only running -> stopped transition, without touching tags.
       allow update: if isApprovedRole('operator') && isOwnTeam(resource.data.team) &&
+        catalogAwareWrite(resource.data.get('eventId', '')) &&
         request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['status', 'endedAt', 'endTappedAt', 'endedBy', 'endedReason']) &&
+          .hasOnly(['status', 'endedAt', 'endTappedAt', 'endedBy', 'endedReason', 'catalogCheckedAt']) &&
         (!request.resource.data.keys().hasAny(['endTappedAt']) || request.resource.data.endTappedAt is timestamp) &&
         resource.data.status == 'running' &&
         request.resource.data.status == 'stopped' &&
@@ -236,7 +247,8 @@ service cloud.firestore {
       // withdrawn without the device knowing is then removed. The commander may
       // only shrink the participant list of their own running round.
       allow update: if isApprovedRole('operator') && isOwnTeam(resource.data.team) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds']) &&
+        catalogAwareWrite(resource.data.get('eventId', '')) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['participantIds', 'catalogCheckedAt']) &&
         resource.data.status == 'running' &&
         request.resource.data.participantIds is list &&
         request.resource.data.participantIds.size() < resource.data.get('participantIds', []).size() &&
@@ -246,6 +258,7 @@ service cloud.firestore {
       // New clients never write evaluator data into the shared race document.
       allow update: if (!resource.data.keys().hasAny(['evaluationSchemaVersion']) ||
           resource.data.evaluationSchemaVersion != 2) &&
+        catalogAwareWrite(resource.data.get('eventId', '')) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tags']) &&
         !privacyMigrationComplete() &&
         isApprovedRole('evaluator') && isOwnTeam(resource.data.team);
@@ -273,7 +286,7 @@ service cloud.firestore {
             ]) &&
             request.resource.data.keys().hasOnly([
               'evaluatorUid', 'participantIds', 'order', 'slotTimes',
-              'schemaVersion', 'createdAt', 'updatedAt', 'completedAt', 'revision'
+              'schemaVersion', 'createdAt', 'updatedAt', 'completedAt', 'revision', 'catalogCheckedAt'
             ]) &&
             request.resource.data.evaluatorUid == evaluatorUid &&
             request.resource.data.participantIds is list &&
@@ -303,13 +316,13 @@ service cloud.firestore {
         }
 
         allow read: if isAdmin() || ownsArrivalDocument();
-        allow create: if validInitialArrivalRevision() && (isAdmin() ||
+        allow create: if catalogAwareWrite(parentRace().get('eventId', '')) && validInitialArrivalRevision() && (isAdmin() ||
           (ownsArrivalDocument() && validArrivalShape() &&
            request.resource.data.createdAt == request.time));
-        allow update: if validNextArrivalRevision() && (isAdmin() ||
+        allow update: if catalogAwareWrite(parentRace().get('eventId', '')) && validNextArrivalRevision() && (isAdmin() ||
           (ownsArrivalDocument() && validArrivalShape() &&
            request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['order', 'slotTimes', 'completedAt', 'updatedAt', 'revision'])));
+             .hasOnly(['order', 'slotTimes', 'completedAt', 'updatedAt', 'revision', 'catalogCheckedAt'])));
         allow delete: if isAdmin();
       }
 
@@ -331,7 +344,7 @@ service cloud.firestore {
               'evaluatorUid', 'entries', 'schemaVersion', 'createdAt', 'updatedAt'
             ]) &&
             request.resource.data.keys().hasOnly([
-              'evaluatorUid', 'entries', 'schemaVersion', 'createdAt', 'updatedAt'
+              'evaluatorUid', 'entries', 'schemaVersion', 'createdAt', 'updatedAt', 'catalogCheckedAt'
             ]) &&
             request.resource.data.evaluatorUid == evaluatorUid &&
             request.resource.data.entries is map &&
@@ -341,13 +354,13 @@ service cloud.firestore {
         }
 
         allow read: if isAdmin() || ownsAssessmentDocument();
-        allow create: if isAdmin() ||
+        allow create: if catalogAwareWrite(parentRace().get('eventId', '')) && (isAdmin() ||
           (ownsAssessmentDocument() && validAssessmentShape() &&
-           request.resource.data.createdAt == request.time);
-        allow update: if isAdmin() ||
+           request.resource.data.createdAt == request.time));
+        allow update: if catalogAwareWrite(parentRace().get('eventId', '')) && (isAdmin() ||
           (ownsAssessmentDocument() && validAssessmentShape() &&
            request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['entries', 'updatedAt']));
+             .hasOnly(['entries', 'updatedAt', 'catalogCheckedAt'])));
         allow delete: if isAdmin();
       }
     }
@@ -365,9 +378,33 @@ service cloud.firestore {
       allow list: if signedIn() && resource.data.status in ['draft', 'active'] &&
         caller().approved == true && caller().role == 'adjutant' &&
         !pointerUsesStaffing(activePointer());
-      allow create: if isAdmin() && (request.resource.data.status != 'active' || hasPublishedSchedule(eventId));
-      allow update: if isAdmin() && (request.resource.data.status != 'active' || resource.data.status == 'active' || hasPublishedSchedule(eventId));
+      allow create: if isAdmin() && validEventConfiguration() && (request.resource.data.status != 'active' || hasPublishedSchedule(eventId));
+      allow update: if isAdmin() && !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny(['formationTypeId', 'formationTypeRevision', 'formationConfigSchemaVersion']) &&
+        (request.resource.data.status != 'active' || resource.data.status == 'active' || hasPublishedSchedule(eventId));
       allow delete: if purgeableEvent(eventId);
+
+      function validEventConfiguration() {
+        let event = request.resource.data;
+        return !event.keys().hasAny(['formationTypeId', 'formationTypeRevision', 'formationConfigSchemaVersion']) ||
+          (event.get('formationConfigSchemaVersion', 0) == 1 &&
+           event.get('formationTypeId', '') in ['oketz_boys', 'oketz_girls'] &&
+           event.get('formationTypeRevision', 0) is int && event.formationTypeRevision > 0 &&
+           existsAfter(/databases/$(database)/documents/events/$(eventId)/configuration/stations) &&
+           getAfter(/databases/$(database)/documents/events/$(eventId)/configuration/stations).data.formationTypeId == event.formationTypeId &&
+           getAfter(/databases/$(database)/documents/events/$(eventId)/configuration/stations).data.revision == event.formationTypeRevision);
+      }
+
+      match /configuration/{configId} {
+        allow read: if isAdmin() || isFormationCommander() ||
+          (isActiveEvent(eventId) && (isApprovedRole('operator') || isApprovedRole('evaluator')));
+        allow create: if isAdmin() && configId == 'stations' &&
+          !exists(/databases/$(database)/documents/events/$(eventId)) &&
+          getAfter(/databases/$(database)/documents/events/$(eventId)).data.formationConfigSchemaVersion == 1 &&
+          request.resource.data == get(/databases/$(database)/documents/formationTypes/$(request.resource.data.formationTypeId)/versions/$(string(request.resource.data.revision))).data;
+        allow update: if false;
+        allow delete: if purgeableEvent(eventId);
+      }
 
       function hasPublishedSchedule(id) {
         return existsAfter(/databases/$(database)/documents/events/$(id)/schedule/master) &&
@@ -444,7 +481,9 @@ service cloud.firestore {
         allow read: if isAdmin() || isFormationCommander() ||
           (isActiveEvent(eventId) && (isApprovedRole('operator') || isApprovedRole('evaluator')) && isOwnTeam(teamNumber)) ||
           mayIntake(eventId);
-        allow create, update: if isAdmin();
+        allow create, update: if isAdmin() &&
+          (get(/databases/$(database)/documents/events/$(eventId)).data.get('formationConfigSchemaVersion', 0) == 0 ||
+           request.resource.data.stationMap == get(/databases/$(database)/documents/events/$(eventId)/configuration/stations).data.stationMap);
         allow update: if mayIntake(eventId) && validIntakeRosterChange();
         allow delete: if purgeableEvent(eventId);
       }
@@ -574,14 +613,14 @@ service cloud.firestore {
       // read a projection containing their own column, so the full formation
       // movement plan is never exposed as a side effect of opening the team view.
       function validMasterSchedule() {
-        return request.resource.data.keys().hasAll([
+        return catalogAwareWrite(eventId) && request.resource.data.keys().hasAll([
             'eventId', 'teamIds', 'commanderNames', 'rows', 'revision', 'revisionKey', 'schemaVersion', 'timeZone',
             'publicationType', 'restoredFromRevisionKey',
             'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
           ]) &&
           request.resource.data.keys().hasOnly([
             'eventId', 'teamIds', 'commanderNames', 'rows', 'loadPolicy', 'loadWarnings', 'overrideReason', 'revision', 'revisionKey', 'schemaVersion', 'timeZone',
-            'publicationType', 'restoredFromRevisionKey',
+            'publicationType', 'restoredFromRevisionKey', 'catalogCheckedAt',
             'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
           ]) &&
           request.resource.data.eventId == eventId &&
@@ -607,13 +646,13 @@ service cloud.firestore {
       }
 
       function validDraftSchedule() {
-        return request.resource.data.keys().hasAll([
+        return catalogAwareWrite(eventId) && request.resource.data.keys().hasAll([
             'eventId', 'teamIds', 'commanderNames', 'rows', 'baseRevision', 'draftRevision',
             'schemaVersion', 'timeZone', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
           ]) &&
           request.resource.data.keys().hasOnly([
             'eventId', 'teamIds', 'commanderNames', 'rows', 'loadPolicy', 'loadWarnings', 'overrideReason', 'baseRevision', 'draftRevision',
-            'schemaVersion', 'timeZone', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
+            'schemaVersion', 'timeZone', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'catalogCheckedAt'
           ]) &&
           request.resource.data.eventId == eventId &&
           request.resource.data.teamIds is list && request.resource.data.teamIds.size() > 0 &&
@@ -692,13 +731,13 @@ service cloud.firestore {
 
       match /teamSchedules/{teamNumber} {
         function validTeamSchedule() {
-          return request.resource.data.keys().hasAll([
+          return catalogAwareWrite(eventId) && request.resource.data.keys().hasAll([
               'eventId', 'team', 'commanderName', 'entries', 'sourceRevision',
               'schemaVersion', 'timeZone', 'updatedAt', 'updatedBy'
             ]) &&
             request.resource.data.keys().hasOnly([
               'eventId', 'team', 'commanderName', 'entries', 'sourceRevision',
-              'schemaVersion', 'timeZone', 'updatedAt', 'updatedBy'
+              'schemaVersion', 'timeZone', 'updatedAt', 'updatedBy', 'catalogCheckedAt'
             ]) &&
             request.resource.data.eventId == eventId &&
             request.resource.data.team == teamNumber &&
@@ -1005,11 +1044,11 @@ service cloud.firestore {
 
         function validStationEvaluation() {
           let data = request.resource.data;
-          return data.keys().hasAll([
+          return catalogAwareWrite(eventId) && data.keys().hasAll([
               'evaluatorUid', 'team', 'station', 'entries', 'schemaVersion', 'createdAt', 'updatedAt'
             ]) &&
             data.keys().hasOnly([
-              'evaluatorUid', 'team', 'station', 'entries', 'schemaVersion', 'createdAt', 'updatedAt'
+              'evaluatorUid', 'team', 'station', 'entries', 'schemaVersion', 'createdAt', 'updatedAt', 'catalogCheckedAt'
             ]) &&
             data.evaluatorUid == request.auth.uid &&
             evaluationId == data.team + '_' + data.station + '_' + request.auth.uid &&
@@ -1025,7 +1064,7 @@ service cloud.firestore {
         allow create: if isActiveEvent(eventId) && ownEvaluationId() && validStationEvaluation() &&
           request.resource.data.createdAt == request.time;
         allow update: if isActiveEvent(eventId) && ownEvaluationId() && validStationEvaluation() &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['entries', 'updatedAt']);
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['entries', 'updatedAt', 'catalogCheckedAt']);
         allow delete: if isAdmin();
       }
 
@@ -1219,7 +1258,34 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Shared station types and quick-comment settings.
+    // Independent templates. Published versions are immutable, and the head
+    // advances one revision atomically; event snapshots never follow the head.
+    match /formationTypes/{typeId} {
+      allow read: if isAdmin();
+      function validHead() {
+        return isAdmin() && typeId in ['oketz_boys', 'oketz_girls'] &&
+          request.resource.data.keys().hasOnly(['revision', 'updatedAt', 'updatedBy']) &&
+          request.resource.data.updatedBy == request.auth.uid && request.resource.data.updatedAt == request.time &&
+          request.resource.data.revision is int &&
+          existsAfter(/databases/$(database)/documents/formationTypes/$(typeId)/versions/$(string(request.resource.data.revision)));
+      }
+      allow create: if validHead() && request.resource.data.revision == 1;
+      allow update: if validHead() && request.resource.data.revision == resource.data.revision + 1;
+      match /versions/{revision} {
+        allow read: if isAdmin();
+        allow create: if isAdmin() && typeId in ['oketz_boys', 'oketz_girls'] &&
+          request.resource.data.keys().hasOnly(['schemaVersion', 'formationTypeId', 'revision', 'order', 'types', 'stationMap']) &&
+          request.resource.data.schemaVersion == 1 && request.resource.data.formationTypeId == typeId &&
+          request.resource.data.revision is int && request.resource.data.revision > 0 &&
+          revision == string(request.resource.data.revision) &&
+          request.resource.data.order is list && request.resource.data.order.size() > 0 && request.resource.data.order.size() <= 80 &&
+          request.resource.data.types is map && request.resource.data.types.size() == request.resource.data.order.size() &&
+          request.resource.data.stationMap is map && request.resource.data.stationMap.size() == request.resource.data.order.size() &&
+          getAfter(/databases/$(database)/documents/formationTypes/$(typeId)).data.revision == request.resource.data.revision;
+      }
+    }
+
+    // Legacy station types and shared quick-comment settings.
     match /settings/{key} {
       allow read: if signedIn() && (caller().approved == true || isAdmin());
       allow write: if isAdmin();

@@ -153,7 +153,8 @@ test('doGet declares ensure_files and a bumped version', () => {
   const info = newEnv().get();
   assert.ok(info.features.includes('ensure_files'));
   assert.ok(info.features.includes('sync_batch'));
-  assert.match(info.version, /rep-durations-manual/);
+  assert.ok(info.features.includes('formation_catalog_v1'));
+  assert.match(info.version, /formation-catalog-v1/);
 });
 
 // ───────────── counter stations: duration of each repetition ─────────────

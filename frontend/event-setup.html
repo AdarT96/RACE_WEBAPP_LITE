@@ -38,6 +38,11 @@
       </summary>
       <div class="setup-inline-form">
         <input id="new-event-name" class="form-input" maxlength="120" placeholder="למשל: גיבוש ספטמבר 2026">
+        <label for="new-event-type">סוג גיבוש</label>
+        <select id="new-event-type" class="form-select">
+          <option value="oketz_boys">גיבוש עוקץ בנים</option>
+          <option value="oketz_girls">גיבוש עוקץ בנות</option>
+        </select>
         <button id="create-event-button" class="btn btn-success" type="button" disabled>צור טיוטה</button>
       </div>
       <div id="existing-events-wrap" hidden>
@@ -59,6 +64,7 @@
         <summary class="setup-card-head collapsible-summary"><span class="setup-step-number">1</span><div><h2>פרטי האירוע</h2><p>אפשר לשנות את השם גם לאחר ההפעלה.</p></div><span class="collapsible-chevron" aria-hidden="true">▾</span></summary>
         <div class="setup-inline-form">
           <input id="event-name" class="form-input" maxlength="120">
+          <span id="event-formation-type"></span>
           <button id="save-details-button" class="btn btn-primary" type="button">שמור שם</button>
         </div>
         <div class="setup-subsection">

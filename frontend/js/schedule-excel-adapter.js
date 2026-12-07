@@ -45,10 +45,21 @@ function rowKind(value, label) {
 
 function stationLookup(catalog = []) {
   const result = new Map();
-  (Array.isArray(catalog) ? catalog : []).forEach(station => {
+  const stations = Array.isArray(catalog) ? catalog : [];
+  stations.forEach(station => {
     const stationId = clean(station?.id).padStart(2, '0');
     [stationId, station?.name, ...(Array.isArray(station?.aliases) ? station.aliases : [])]
-      .map(normalizedHeader).filter(Boolean).forEach(key => result.set(key, stationId));
+      .map(normalizedHeader).filter(Boolean).forEach(key => {
+        // Ambiguous names are unresolved, never last-one-wins. Numeric slot
+        // ids remain available to explicitly choose between duplicate names.
+        if (result.has(key) && result.get(key) !== stationId) result.set(key, '');
+        else result.set(key, stationId);
+      });
+  });
+  // Canonical slot IDs always win over names/aliases, including numeric aliases.
+  stations.forEach(station => {
+    const id = clean(station?.id).padStart(2, '0');
+    result.set(normalizedHeader(id), id);
   });
   return result;
 }

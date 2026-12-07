@@ -20,6 +20,7 @@ import { createForegroundGate, markLoad } from './load-priority.js';
 import { openFirestore, signOutAndClearCache, getDocPatiently } from './firestore-cache.js';
 import { mountMessageCenter } from './message-center.js';
 import { activeEventIdFromPointer } from './messages-model.js';
+import { createFormationCatalogRepository, browserCatalogDefaults } from './formation-catalog-repository.js';
 import { initCollapsibleCards } from './collapsible-cards.js';
 import { mountEventMapEditor } from './event-map.js';
 
@@ -42,7 +43,10 @@ let publishedSchedule = null;
 let issueReports = [];
 let eventSubscriptions = [];
 let activeEventSubscription = null;
-let stationTypesSubscription = null;
+let catalogRepository = null;
+let stationCatalogEventId = '';
+let eventSnapshotGeneration = 0;
+let stationOrder = [];
 let refreshTimer = null;
 let pendingStatusTarget = null;
 let pendingIdentityTarget = null;
@@ -51,7 +55,7 @@ let openCandidateDetailsTarget = null;
 let latestDashboardSnapshot = null;
 let mapEditor = null;
 let effectiveRaceSignature = '';
-let stationTypes = { ...(window.DEFAULT_STATION_TYPES || {}) };
+let stationTypes = {};
 let candidateSearchQuery = '';
 // הודעות פנימיות הן עבודת רקע: מתחילות אחרי שהדשבורד הוצג (או שנחסם).
 const foreground = createForegroundGate();
@@ -65,6 +69,8 @@ const escapeHtml = value => String(value ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function clearEventSubscriptions() {
+  eventSnapshotGeneration += 1;
+  stationCatalogEventId = '';
   eventSubscriptions.forEach(unsubscribe => unsubscribe());
   eventSubscriptions = [];
   eventId = '';
@@ -105,16 +111,46 @@ function subscribeToActiveEvent() {
 
 function attachEvent(nextEventId) {
   clearEventSubscriptions();
+  stationCatalogEventId = '';
+  stationTypes = {};
+  stationOrder = [];
   eventId = nextEventId;
   // המפה כבדה (עד ~700KB) — נטענת אחרי שהדשבורד הוצג
   foreground.background(() => mapEditor?.refresh());
   const fail = label => error => showBlocking(`טעינת ${label} נכשלה: ${error.message}`);
-  eventSubscriptions.push(onSnapshot(doc(db, 'events', eventId), snapshot => {
+  let legacySubscriptionStarted = false;
+  eventSubscriptions.push(onSnapshot(doc(db, 'events', eventId), async snapshot => {
+    if (snapshot.id !== eventId) return;
+    const generation = ++eventSnapshotGeneration;
     if (!snapshot.exists() || snapshot.data().status !== 'active') {
+      eventData = null;
+      stationCatalogEventId = '';
       showBlocking('האירוע אינו פעיל עוד.');
       return;
     }
     eventData = { id: snapshot.id, ...snapshot.data() };
+    try {
+      const catalog = await catalogRepository.loadEvent(eventData);
+      if (snapshot.id !== eventId || generation !== eventSnapshotGeneration) return;
+      stationTypes = catalog.types;
+      stationOrder = catalog.order;
+      stationCatalogEventId = eventId;
+      if (!eventData.formationTypeId && !legacySubscriptionStarted) {
+        legacySubscriptionStarted = true;
+        eventSubscriptions.push(catalogRepository.subscribeLegacy(next => {
+          if (nextEventId !== eventId) return;
+          stationTypes = next.types;
+          stationOrder = next.order;
+          renderDashboard();
+        }, error => { if (nextEventId === eventId) fail('הגדרות התחנות')(error); }));
+      }
+    } catch (error) {
+      if (snapshot.id === eventId && generation === eventSnapshotGeneration) {
+        stationCatalogEventId = '';
+        showBlocking('טעינת הגדרות התחנות נכשלה: ' + error.message);
+      }
+      return;
+    }
     markLoad('event loaded');
     renderDashboard();
     foreground.release();
@@ -167,7 +203,7 @@ function attachEvent(nextEventId) {
 }
 
 function stationTypeOf(teamRow) {
-  const typeId = teamRow.stationMap?.[teamRow.station] || window.DEFAULT_STATION_ORDER?.[Number(teamRow.station) - 1];
+  const typeId = teamRow.stationMap?.[teamRow.station] || stationOrder[Number(teamRow.station) - 1];
   return stationTypes[typeId] || null;
 }
 
@@ -380,7 +416,7 @@ function renderReasonBars(snapshot) {
 }
 
 window.renderDashboard = () => {
-  if (!eventData) return;
+  if (eventData?.status !== 'active' || stationCatalogEventId !== eventId) return;
   const snapshot = buildFormationDashboardSnapshot({
     event: eventData, teams, candidates, recommendations, races,
     nowMs: Date.now(), isRaceRunning: isSessionEffectivelyRunning
@@ -564,20 +600,7 @@ onAuthStateChanged(auth, async user => {
     repository = createFormationOperationsRepository(db, currentUser);
     text('commander-user', currentUser.name || '');
     document.getElementById('admin-link').style.display = currentUser.role === ROLES.ADMIN ? '' : 'none';
-    stationTypesSubscription?.();
-    stationTypesSubscription = onSnapshot(doc(db, 'settings', 'stationTypes'), stationSnapshot => {
-      const savedTypes = stationSnapshot.exists() && stationSnapshot.data()?.types && typeof stationSnapshot.data().types === 'object'
-        ? stationSnapshot.data().types : {};
-      stationTypes = Object.fromEntries([...new Set([
-        ...Object.keys(window.DEFAULT_STATION_TYPES || {}), ...Object.keys(savedTypes)
-      ])].map(typeId => [typeId, {
-        ...(window.DEFAULT_STATION_TYPES?.[typeId] || {}), ...(savedTypes[typeId] || {})
-      }]));
-      renderDashboard();
-    }, () => {
-      stationTypes = { ...(window.DEFAULT_STATION_TYPES || {}) };
-      renderDashboard();
-    });
+    catalogRepository = createFormationCatalogRepository(db, browserCatalogDefaults());
     // המצביע כבר נקרא: מחברים את מנויי האירוע מיד, בלי לחכות לתשובה הראשונה
     // של מנוי המצביע. אותו מזהה אירוע לא יחובר פעמיים (attachEvent נבדק מולו).
     const pointer = await pointerRead.then(item => (item.exists() ? item.data() : null), () => null);

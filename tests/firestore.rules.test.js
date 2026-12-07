@@ -6,12 +6,14 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   collection, doc, getDoc, getDocs, query, where,
-  addDoc, deleteDoc, setDoc, updateDoc, serverTimestamp, Timestamp, runTransaction, writeBatch, waitForPendingWrites
+  addDoc, deleteDoc, setDoc, updateDoc, serverTimestamp, Timestamp, runTransaction, writeBatch, waitForPendingWrites,
+  disableNetwork, enableNetwork
 } from 'firebase/firestore';
 import {
   buildIssueReportData, ISSUE_REPORT_SCHEMA_VERSION
 } from '../frontend/js/issue-report.js';
 import { createEventSetupRepository } from './helpers/event-setup-repository.js';
+import { createFormationCatalogRepository } from './helpers/formation-catalog-repository.js';
 import { createScheduleRepository } from './helpers/schedule-repository.js';
 import { createArrivalRepository } from './helpers/arrival-repository.js';
 import { createMessagesRepository } from './helpers/messages-repository.js';
@@ -20,7 +22,191 @@ import { createIntakeRepository, IntakeMoveBlockedError } from './helpers/intake
 import { candidateRowsFromMatrix, buildCandidateRosterImport } from '../frontend/js/candidate-roster-import.js';
 
 const PROJECT_ID = 'demo-race-webapp-lite';
+const catalogDefaults = { order:['crawls'], types:{ crawls:{name:'זחילות', measure:'reps', params:[
+  {id:'resilience', name:'חוסן', quickNotes:[]}
+]}} };
+
+test('formation catalogs: concurrent seeding, independent versions, captured publish and event snapshots', async () => {
+  const db = userDb('admin1');
+  const catalogs = createFormationCatalogRepository(db, catalogDefaults);
+  const initialization = await Promise.allSettled([catalogs.initialize('admin1'), catalogs.initialize('admin1')]);
+  initialization.forEach(result => assert.equal(result.status,'fulfilled',String(result.reason)));
+  const boys = await catalogs.loadType('oketz_boys');
+  const girls = await catalogs.loadType('oketz_girls');
+  assert.deepEqual(girls.types.crawls, boys.types.crawls);
+  const repo = createEventSetupRepository(db, {uid:'admin1',role:'admin'});
+  const id = await repo.createDraft('אירוע בנות', {formationTypeId:'oketz_girls'});
+  const event = {id, ...(await getDoc(doc(db,'events',id))).data()};
+  const old = await catalogs.loadEvent(event);
+  girls.types.crawls.name = 'גרסה חדשה';
+  const publish = catalogs.publish(girls, 'admin1');
+  girls.types.crawls.name = 'עריכה מאוחרת שלא נשמרה';
+  await publish;
+  assert.equal((await catalogs.loadType('oketz_girls')).types.crawls.name, 'גרסה חדשה');
+  assert.equal((await catalogs.loadEvent(event)).types.crawls.name, boys.types.crawls.name);
+  old.types.crawls.name = 'שינוי מקומי';
+  assert.equal((await catalogs.loadEvent(event)).types.crawls.name, boys.types.crawls.name);
+  await assert.rejects(catalogs.loadEvent({...event,formationConfigSchemaVersion:99}));
+  await assert.rejects(catalogs.publish(girls,'admin1'), /שונו במכשיר אחר/);
+  assert.equal((await catalogs.loadType('oketz_boys')).revision,1);
+  // Server-bound snapshot, even if a stale UI callback supplies a boys map.
+  await repo.ensureTeams(id,['01'],()=>({'01':'wrong'}));
+  assert.deepEqual((await getDoc(doc(db,'events',id,'teams','01'))).data().stationMap, old.stationMap);
+  await assertFails(updateDoc(doc(db,'events',id), {formationTypeId:'oketz_boys'}));
+  await assertFails(updateDoc(doc(db,'events',id,'configuration','stations'), {'types.crawls.name':'bad'}));
+  await assertFails(updateDoc(doc(db,'events',id,'teams','01'), {stationMap:{'01':'wrong'}}));
+  await assertFails(setDoc(doc(db,'formationTypes','oketz_girls','versions','1'), girls));
+});
+
+test('formation catalogs: only admin publishes, event creation requires the atomic snapshot', async () => {
+  const db = userDb('admin1');
+  const catalogs = createFormationCatalogRepository(db, catalogDefaults);
+  await catalogs.initialize('admin1');
+  const evaluatorDb = userDb('evaluator1');
+  await assertFails(getDoc(doc(evaluatorDb,'formationTypes','oketz_girls')));
+  await assert.rejects(createFormationCatalogRepository(evaluatorDb,catalogDefaults).initialize('evaluator1'));
+  await assertFails(setDoc(doc(db,'events','missing-config'), {
+    status:'draft', formationTypeId:'oketz_girls', formationTypeRevision:1, formationConfigSchemaVersion:1
+  }));
+  const repo = createEventSetupRepository(db,{uid:'admin1',role:'admin'});
+  const id = await repo.createDraft('אירוע', {formationTypeId:'oketz_girls'});
+  await assertFails(getDoc(doc(evaluatorDb,'events',id,'configuration','stations')));
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const seedDb = context.firestore();
+    await updateDoc(doc(seedDb,'events',id),{status:'active'});
+    await setDoc(doc(seedDb,'settings','activeEvent'),{eventId:id,status:'active'});
+  });
+  const field = createFormationCatalogRepository(evaluatorDb, catalogDefaults);
+  const event = {id,...(await getDoc(doc(db,'events',id))).data()};
+  assert.equal((await field.loadEvent(event)).formationTypeId,'oketz_girls');
+  // New general stations keep individual entries, never a team score.
+  const ref = doc(evaluatorDb,'events',id,'stationEvaluations','01_03_evaluator1');
+  await assertSucceeds(setDoc(ref,stationEvaluationPayload('evaluator1','01','03',{
+    catalogCheckedAt:serverTimestamp(),
+    entries:{'100':{scores:{},measurement:null,comments:[]},'200':{scores:{},measurement:null,comments:[]}}
+  })));
+  assert.deepEqual(Object.keys((await getDoc(ref)).data().entries),['100','200']);
+  const secondDb = userDb('evaluator2');
+  const secondRef = doc(secondDb,'events',id,'stationEvaluations','01_03_evaluator2');
+  await assertSucceeds(setDoc(secondRef,stationEvaluationPayload('evaluator2','01','03',{
+    catalogCheckedAt:serverTimestamp(),
+    entries:{'100':{scores:{},measurement:null,comments:[{id:'own',text:'תצפית אישית',authorUid:'evaluator2',createdAt:1,updatedAt:1}]}}
+  })));
+  assert.equal((await getDoc(ref)).data().entries['100'].comments.length,0);
+  await assertFails(getDoc(doc(secondDb,'events',id,'stationEvaluations','01_03_evaluator1')));
+});
 let testEnv;
+
+async function enableTypedFence() {
+  await enableEventStaffing();
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(),'events','event-1'),{
+      formationConfigSchemaVersion:1,formationTypeId:'oketz_girls',formationTypeRevision:1
+    });
+  });
+}
+const checked = () => ({catalogCheckedAt:serverTimestamp()});
+
+test('typed race controls reject stale writes including admin bypass and allow current commands', async () => {
+  await enableTypedFence();
+  const operator=userDb('operator1'), admin=userDb('admin1');
+  const ref=doc(operator,'races','typed-round');
+  await assertFails(setDoc(ref,racePayload()));
+  await assertFails(setDoc(doc(admin,'races','typed-admin'),racePayload()));
+  await assertSucceeds(setDoc(ref,{...racePayload(),participantIds:['100','200'],...checked()}));
+  await assertFails(updateDoc(ref,{participantIds:['100']}));
+  await assertSucceeds(updateDoc(ref,{participantIds:['100'],...checked()}));
+  await assertFails(updateDoc(doc(admin,'races','typed-round'),{eventId:'legacy-event',tags:[]}));
+  const stop={status:'stopped',endedAt:serverTimestamp(),endedBy:'operator1',endedReason:'manual'};
+  await assertFails(updateDoc(ref,stop));
+  await assertSucceeds(updateDoc(ref,{...stop,...checked()}));
+  await assertFails(updateDoc(doc(admin,'races','typed-round'),{tags:[]}));
+  await assertSucceeds(updateDoc(doc(admin,'races','typed-round'),{tags:[],...checked()}));
+});
+
+test('typed private repositories retain offline-friendly writes while stale patches cannot reuse a stamp', async () => {
+  await enableTypedFence();
+  const db=userDb('evaluator1'), errors=[];
+  const evaluations=createEvaluationRepository(db,{uid:'evaluator1'},{catalogAware:true,onWriteError:e=>errors.push(e)});
+  const race='race_01_07_1';
+  const assessment=doc(db,'races',race,'evaluatorAssessments','evaluator1');
+  await assertFails(setDoc(assessment,assessmentPayload()));
+  await evaluations.mutate(race,entries=>({...entries,'100':{scores:{},comments:[],measurement:0}}));
+  await waitForPendingWrites(db);
+  await evaluations.mutateParticipant(race,'100',entry=>({...entry,scores:{resilience:5}}));
+  await evaluations.addRepetitions(race,{'100':2},{'100':[1000,2000]});
+  await waitForPendingWrites(db);
+  assert.equal((await getDoc(assessment)).data().entries['100'].measurement,2);
+  // Keep the SDK memory cache pinned, just like the live browser subscription.
+  let stopCachePin;
+  await new Promise((resolve,reject)=>{stopCachePin=evaluations.subscribe(race,resolve,reject);});
+  const navigatorDescriptor=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  Object.defineProperty(globalThis,'navigator',{value:{onLine:false},configurable:true});
+  await disableNetwork(db);
+  try { await evaluations.addRepetitions(race,{'100':1},{'100':[3000]}); }
+  finally {
+    if(navigatorDescriptor) Object.defineProperty(globalThis,'navigator',navigatorDescriptor);
+    else delete globalThis.navigator;
+    await enableNetwork(db);
+    stopCachePin();
+  }
+  await waitForPendingWrites(db);
+  assert.equal((await getDoc(assessment)).data().entries['100'].measurement,3);
+  await assertFails(updateDoc(assessment,{entries:{},updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(doc(userDb('admin1'),'races',race,'evaluatorAssessments','evaluator1'),{entries:{},updatedAt:serverTimestamp()}));
+  // Use the canonical helper rather than coupling to the synthetic id syntax.
+  const {generalStationRaceId}=await import('../frontend/js/evaluation-model.js');
+  const generalId=generalStationRaceId('event-1','01','03');
+  await evaluations.mutateParticipant(generalId,'100',entry=>({...entry,scores:{}}));
+  await waitForPendingWrites(db);
+  await evaluations.mutateParticipant(generalId,'100',entry=>({...entry,scores:{activity:6}}));
+  await waitForPendingWrites(db);
+  const stationRef=doc(db,'events','event-1','stationEvaluations','01_03_evaluator1');
+  await assertFails(updateDoc(stationRef,{entries:{},updatedAt:serverTimestamp()}));
+  const arrivals=createArrivalRepository(db,{uid:'evaluator1'},arrivalState,{catalogAware:true,onWriteError:e=>errors.push(e)});
+  await arrivals.mutate(race,{type:'append',pid:'100'});
+  await waitForPendingWrites(db);
+  await arrivals.mutate(race,{type:'reorder',order:['100'],expectedRevision:1});
+  await waitForPendingWrites(db);
+  const arrivalRef=arrivalReference(db);
+  const revision=(await getDoc(arrivalRef)).data().revision;
+  await assertFails(updateDoc(arrivalRef,{revision:revision+1,updatedAt:serverTimestamp()}));
+  await assertFails(updateDoc(arrivalReference(userDb('admin1')),{revision:revision+1,updatedAt:serverTimestamp()}));
+  assert.deepEqual(errors,[]);
+  // Mixed cache: an old caller loads the latest repository without capability.
+  // It must not preserve or manufacture a valid fresh stamp on any write path.
+  const staleErrors=[];
+  const stale=createEvaluationRepository(db,{uid:'evaluator1'},{onWriteError:e=>staleErrors.push(e)});
+  await stale.mutateParticipant(race,'100',entry=>({...entry,measurement:99}));
+  await waitForPendingWrites(db);
+  await stale.addRepetitions(race,{'100':10});
+  await waitForPendingWrites(db);
+  await stale.mutate(race,()=>({}));
+  await waitForPendingWrites(db);
+  await stale.mutateParticipant(generalId,'100',entry=>({...entry,scores:{activity:1}}));
+  await waitForPendingWrites(db);
+  const staleArrivals=createArrivalRepository(db,{uid:'evaluator1'},arrivalState,{onWriteError:e=>staleErrors.push(e)});
+  await assertFails(staleArrivals.mutate(race,{type:'reorder',order:['100'],expectedRevision:revision}));
+  await waitForPendingWrites(db);
+  assert.equal(staleErrors.length,5);
+  assert.ok(staleErrors.every(error=>error.code==='permission-denied'));
+  assert.equal((await getDoc(assessment)).data().entries['100'].measurement,3);
+  assert.equal((await getDoc(stationRef)).data().entries['100'].scores.activity,6);
+});
+
+test('typed twenty-team schedule saves publishes and restores within rules budget; stale edit fails', async () => {
+  await enableTypedFence();
+  const db=userDb('formation1'), repo=createScheduleRepository(db,{uid:'formation1',role:'formation_commander'},{catalogAware:true});
+  const teamIds=Array.from({length:20},(_,i)=>String(i+1).padStart(2,'0'));
+  const schedule={teamIds,commanderNames:{},rows:[{id:'one',date:'2026-12-07',startMinute:600,kind:'global',label:'חימום',assignments:{}}]};
+  await repo.saveDraft({eventId:'event-1',schedule,expectedPublishedRevision:0,expectedDraftRevision:0});
+  await assert.rejects(createScheduleRepository(db,{uid:'formation1',role:'formation_commander'})
+    .saveDraft({eventId:'event-1',schedule,expectedPublishedRevision:0,expectedDraftRevision:1}),error=>error.code==='permission-denied');
+  await assertFails(updateDoc(doc(db,'events','event-1','schedule','draft'),{draftRevision:2,updatedAt:serverTimestamp()}));
+  await repo.publishDraft({eventId:'event-1',expectedPublishedRevision:0,expectedDraftRevision:1});
+  await repo.restoreRevision({eventId:'event-1',revisionKey:'r-000001',expectedPublishedRevision:1,expectedDraftRevision:2});
+  assert.equal((await getDoc(doc(db,'events','event-1','teamSchedules','20'))).data().sourceRevision,2);
+});
 
 const arrivalState = (race, value) => value || { participantIds:race.participantIds, order:[], slotTimes:{} };
 const arrivalReference = (db, uid = 'evaluator1') => doc(db, 'races', 'race_01_07_1', 'evaluatorArrivals', uid);

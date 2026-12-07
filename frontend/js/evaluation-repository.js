@@ -5,6 +5,7 @@ import {
   EVALUATION_SCHEMA_VERSION, generalStationEvaluationId, normalizeAssessment, normalizeAssessmentEntry,
   normalizeRepTimes, parseGeneralStationRaceId
 } from './evaluation-model.js';
+import { CATALOG_WRITE_FIELD } from './formation-catalog.js';
 
 // שמירת הערכה עובדת גם בלי קליטה. קודם כל שינוי עבר בטרנזקציה, וטרנזקציה
 // נכשלת מיד כשאין חיבור: המעריך קיבל שגיאה באנגלית והציון אבד. עכשיו הכתיבה
@@ -12,9 +13,12 @@ import {
 // המסמך שייך למעריך אחד בלבד, כך שאין מי שמתחרה בו על אותו שדה; שינוי של
 // מועמד אחד כותב רק את השדה של אותו מועמד, ולכן שני מכשירים של אותו מעריך
 // לא דורסים זה לזה מועמדים אחרים.
-export function createEvaluationRepository(db, user, { onWriteError = error => console.error(error) } = {}) {
+export function createEvaluationRepository(db, user, { onWriteError = error => console.error(error), catalogAware = false } = {}) {
   const uid = String(user?.uid || '');
   if (!uid) throw new Error('חסר מזהה משתמש');
+  // Old cached HTML can load this new module: only upgraded callers may stamp.
+  const stamp = () => catalogAware === true ? { [CATALOG_WRITE_FIELD]:serverTimestamp() } : {};
+  const stampFields = () => Object.entries(stamp()).flat();
 
   // תחנה כללית (סבב מדומה) — ההערכה במסמך התחנה של המעריך באירוע
   const refFor = raceId => {
@@ -70,6 +74,7 @@ export function createEvaluationRepository(db, user, { onWriteError = error => c
   function fullPayload(snapshot, entries, raceId) {
     return {
       ...extraFieldsFor(raceId),
+      ...stamp(),
       evaluatorUid: uid,
       entries,
       schemaVersion: EVALUATION_SCHEMA_VERSION,
@@ -106,7 +111,7 @@ export function createEvaluationRepository(db, user, { onWriteError = error => c
     const entries = { ...existing.entries, [pid]: updatedEntry };
     if (snapshot.exists()) {
       // החלפת הרשומה של המועמד הזה בלבד (לא מיזוג) — ציון שנמחק לא נשאר בה
-      send(updateDoc(reference, new FieldPath('entries', pid), updatedEntry, 'updatedAt', serverTimestamp()));
+      send(updateDoc(reference, new FieldPath('entries', pid), updatedEntry, 'updatedAt', serverTimestamp(), ...stampFields()));
     } else {
       send(setDoc(reference, fullPayload(snapshot, entries, raceId)));
     }
@@ -135,7 +140,7 @@ export function createEvaluationRepository(db, user, { onWriteError = error => c
       const times = normalizeRepTimes(timesByPid[pid]);
       if (times.length) fields.push(new FieldPath('entries', String(pid), 'repTimes'), arrayUnion(...times));
     });
-    send(updateDoc(reference, ...fields, 'updatedAt', serverTimestamp()));
+    send(updateDoc(reference, ...fields, 'updatedAt', serverTimestamp(), ...stampFields()));
   }
 
   return { uid, refFor, get, getMany, subscribe, mutate, mutateParticipant, addRepetitions };

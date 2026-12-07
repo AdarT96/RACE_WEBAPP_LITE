@@ -7,6 +7,22 @@ const catalogs = {
   '02':[{ id:'01', name:'ספרינטים' }, { id:'02', name:'מתח' }]
 };
 
+test('ambiguous aliases require explicit slot selection and cannot shadow numeric IDs', () => {
+  const stationCatalogByTeam = { '01':[
+    { id:'01', name:'משותף', aliases:['02'] },
+    { id:'02', name:'משותף', aliases:['01'] }
+  ] };
+  const parse = value => buildScheduleImport({ stationCatalogByTeam, matrix:[
+    ['date', 'time', 'team 1'], ['2026-09-12', '03:10', value]
+  ] });
+  assert.ok(parse('משותף').errors.length);
+  for (const id of ['01', '02']) {
+    const result = parse(id);
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.schedule.rows[0].assignments['01'].stationId, id);
+  }
+});
+
 test('wide workbook matrix becomes the canonical schedule model', () => {
   const result = buildScheduleImport({ matrix:[
     ['תאריך', 'שעה', 'סוג', 'פעילות', 'צוות 1', 'צוות 2'],
