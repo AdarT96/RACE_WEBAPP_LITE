@@ -177,6 +177,8 @@ export function mountMessageCenter({
       await repository.send(targetEvent, draft);
       compose.textarea.value = '';
       compose.counter.textContent = `0/${MESSAGE_MAX_LENGTH}`;
+      // נמענים מתאפסים יחד עם הטקסט: הודעה הבאה לא תצא בטעות לאותה קבוצה
+      compose.checkboxes.forEach(box => { box.checked = false; });
       setStatus('ההודעה נשלחה.', 'ok');
     } catch (error) {
       setStatus(friendlySendError(error), 'error');

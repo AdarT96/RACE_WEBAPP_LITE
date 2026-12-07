@@ -47,6 +47,16 @@
     }
     .status-cell .lbl { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
     #hdr-progress { direction: rtl; }
+    /* תחנה כללית — בלי סבבים: אין מספר סבב ואין שעון סבב (applyGeneralStationMode) */
+    body.general-station .status-cell.round-only,
+    body.general-station #sticky-round,
+    body.general-station #sticky-time { display: none; }
+    .sync-all-result {
+      margin: 8px auto 0; max-width: 640px; padding: 8px 12px; border-radius: 8px;
+      font-size: 13px; text-align: center; background: var(--surface); border: 1px solid var(--border);
+    }
+    .sync-all-result[data-kind="success"] { border-color: var(--success, #16a34a); }
+    .sync-all-result[data-kind="error"] { border-color: var(--danger, #dc2626); color: var(--danger, #dc2626); }
 
     /* ── Round navigation (sprints + stretcher only) ──────── */
     .round-nav { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
@@ -769,7 +779,7 @@
     </div>
 
     <div class="status-strip">
-      <div class="status-cell">
+      <div class="status-cell round-only">
         <div class="val" id="hdr-round">—</div>
         <div class="lbl">סבב בתחנה</div>
       </div>
@@ -781,7 +791,7 @@
         <div class="val" id="hdr-progress">—</div>
         <div class="lbl">התקדמות</div>
       </div>
-      <div class="status-cell">
+      <div class="status-cell round-only">
         <div class="val" id="hdr-time">00:00.00</div>
         <div class="lbl">זמן מתחילת הסבב</div>
       </div>
@@ -861,7 +871,7 @@
     <details class="section app-section section--evaluation collapsible-section evaluator-only" id="station-notes-section">
       <summary class="section-summary">
         <div class="section-title-group">
-          <span class="section-kicker">לכל סבבי התחנה</span>
+          <span id="station-notes-kicker" class="section-kicker">לכל סבבי התחנה</span>
           <h2>📝 הערכת התחנה</h2>
         </div>
         <span class="section-summary-side">
@@ -938,6 +948,7 @@
       🗂 סנכרן הכל
     </button>
   </div>
+  <div id="sync-all-result" class="sync-all-result" role="status" hidden></div>
 
   <!-- ══════════ General notes (station-independent) ══════════ -->
   <details class="section app-section section--general collapsible-section" id="general-notes-section">
@@ -2474,8 +2485,18 @@
   }
 
   // ═════════ Live rounds for the selected team + station ═════════
+  // תחנה כללית (מסע אוהל וכו') אין בה סבבים: מסתירים "סבב בתחנה", "זמן מתחילת הסבב"
+  // ואת הסבב/הזמן בסרגל הקבוע, ומנסחים את כותרת ההערכה בלי "סבבים".
+  function applyGeneralStationMode() {
+    const general = isGeneralStation();
+    document.body.classList.toggle('general-station', general);
+    const kicker = document.getElementById('station-notes-kicker');
+    if (kicker) kicker.textContent = general ? 'לכל התחנה' : 'לכל סבבי התחנה';
+  }
+
   function loadCurrentSession() {
     if (!activeFormationEvent || !selectedTeam || !selectedStation) return;
+    applyGeneralStationMode();
 
     const contextKey = JSON.stringify([activeFormationEvent.id, selectedTeam, selectedStation]);
     const preservedId = contextKey === raceContextKey ? currentRaceId : null;
@@ -3756,7 +3777,8 @@
       if (currentRaceId === raceId) {
         if (num == null) delete localReps[pid]; else localReps[pid] = num;
       }
-      showToast(`${st?.measureLabel || 'המדידה'} נשמרה`, 'success');
+      // התווית משתנה בין תחנות ("מספר ברגים", "שלב שהגיע אליו") — ניסוח שלא תלוי במין הדקדוקי שלה
+      showToast(`✓ נשמר: ${st?.measureLabel || 'המדידה'}`, 'success');
     }
     catch (e) { showToast('שגיאה בשמירת ערך: ' + errorText(e), 'error'); }
   };
@@ -4437,7 +4459,7 @@
       const filesMs = performance.now() - tFiles0;
       console.info(`[sync-all] stage 1 (files): ${Math.round(filesMs)}ms, ${prep.checked} files, ${prep.requests} requests`);
       if (prep.problems.length) {
-        showToast(`הסנכרון לא בוצע — ${prep.problems.join(' · ')}`, 'error');
+        reportSyncAllResult(`הסנכרון לא בוצע — ${prep.problems.join(' · ')}`, 'error');
         console.warn('[sync-all] stage 1 failed:', prep.problems);
         return;
       }
@@ -4452,19 +4474,31 @@
       const summary = `${teams.length} צוותים · ${races.length} סבבים · הערות ${noteRows.length}`;
 
       if (problems.length === 0 && ok === allRows.length) {
-        showToast(`✓ סונכרן האירוע כולו — ${ok} רשומות (${summary})${timing}`, 'success');
+        reportSyncAllResult(`✓ סונכרן האירוע כולו — ${ok} רשומות (${summary})${timing}`, 'success');
       } else {
         const detail = problems.map(p => `${p.message}${p.count > 1 ? ` (×${p.count})` : ''}`).join(' · ');
-        showToast(`סונכרנו ${ok}/${allRows.length} (${summary}) — ${detail}${timing}`, ok === 0 ? 'error' : 'info');
+        reportSyncAllResult(`סונכרנו ${ok}/${allRows.length} (${summary}) — ${detail}${timing}`, ok === 0 ? 'error' : 'info');
         console.warn('[sync-all] problems:', problems);
       }
     } catch (e) {
-      showToast('שגיאה בסנכרון: ' + errorText(e), 'error');
+      reportSyncAllResult('שגיאה בסנכרון: ' + errorText(e), 'error');
     } finally {
       sheetsSyncInProgress = false;
       if (btn) { btn.disabled = false; if (origHtml) btn.innerHTML = origHtml; }
     }
   };
+
+  // תוצאת "סנכרן הכל" נשארת מתחת לכפתור עם שעת הסנכרון — ההודעה הקופצת לבדה
+  // נעלמת אחרי כמה שניות (ומוחלפת בהודעה הבאה), ומנהל שהתרחק מהמסך לא ידע מה קרה.
+  function reportSyncAllResult(message, kind) {
+    showToast(message, kind);
+    const line = document.getElementById('sync-all-result');
+    if (!line) return;
+    const time = new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+    line.textContent = `סנכרון אחרון ${time}: ${message}`;
+    line.dataset.kind = kind;
+    line.hidden = false;
+  }
 
   // ═════════ General notes ═════════
   const gnState = { team: null, participantId: null, notes: [], unsub: null };
@@ -5044,7 +5078,7 @@
       return `<div class="candidate-trait">
         <div class="score">${average ? average.value.toFixed(1) : '—'}</div>
         <div class="name">${escHtml(trait.name)}</div>
-        <div class="coverage">${average ? `ממוצע של ${average.stationCount} תחנות` : 'אין עדיין ציונים שלי'}</div>
+        <div class="coverage">${average ? (average.stationCount === 1 ? 'ממוצע של תחנה אחת' : `ממוצע של ${average.stationCount} תחנות`) : 'אין עדיין ציונים שלי'}</div>
       </div>`;
     }).join('');
 

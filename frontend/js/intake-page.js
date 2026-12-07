@@ -216,6 +216,7 @@ function itemEditor(row) {
         <select class="form-select" data-field="moveTarget">${teamOptions(row.team ? UNASSIGNED_TEAM : activeTeamIds()[0] ?? UNASSIGNED_TEAM, { exclude: row.team })}</select></label>
       <button class="btn btn-ghost" type="button" data-action="move" data-key="${key}" style="min-height:46px">${row.team ? 'העבר' : 'שבץ'}</button>
     </div>
+    <div class="alert alert-danger intake-error" data-move-error role="alert" hidden></div>
     <p class="intake-note">${row.team
       ? 'העברה מצוות אפשרית רק כל עוד למועמד אין נתונים (סבבים, שינוי מצב או המלצת נשירה).'
       : 'מועמד כללי אינו משתתף בסבבים עד שישובץ לצוות.'}</p>
@@ -272,11 +273,16 @@ function editorFor(key) {
   return [...$('candidate-list').querySelectorAll('[data-editor]')].find(element => element.dataset.editor === key) || null;
 }
 
-function editorError(editor, message) {
-  const element = editor?.querySelector('[data-error]');
+// שגיאת שמירה מוצגת מעל "שמור פרטים"; שגיאת העברה — ליד כפתור "שבץ"/"העבר" בתחתית
+// הכרטיס, כדי שתיראה במקום שבו לחצו. הודעה חדשה מנקה את ההודעה של הפעולה האחרת.
+function editorError(editor, message, { move = false } = {}) {
+  const element = editor?.querySelector(move ? '[data-move-error]' : '[data-error]');
+  const other = editor?.querySelector(move ? '[data-error]' : '[data-move-error]');
   if (!element) { if (message) showToast(message, 'error'); return; }
+  if (other) { other.textContent = ''; other.hidden = true; }
   element.textContent = message;
   element.hidden = !message;
+  if (message) element.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 async function saveEdit(key, button) {
@@ -317,7 +323,7 @@ async function moveRow(key, button) {
   if (target === row.team) return;
   // צוות מלא — מודיעים מיד, בלי לשאול "להעביר?" על העברה שתיחסם
   const full = teamFullMessage(teams, target);
-  if (full) { editorError(editor, full); return; }
+  if (full) { editorError(editor, full, { move: true }); return; }
   const name = row.fullName && row.fullName !== '0' ? ` (${row.fullName})` : '';
   button.disabled = true;
   button.textContent = 'בודק…';
@@ -335,7 +341,7 @@ async function moveRow(key, button) {
     document.activeElement?.blur?.();
     renderList();
   } catch (error) {
-    editorError(editor, error instanceof IntakeMoveBlockedError ? moveBlockedMessage(error.reasons) : intakeErrorMessage(error));
+    editorError(editor, error instanceof IntakeMoveBlockedError ? moveBlockedMessage(error.reasons) : intakeErrorMessage(error), { move: true });
   } finally {
     busy -= 1;
     button.disabled = false;
