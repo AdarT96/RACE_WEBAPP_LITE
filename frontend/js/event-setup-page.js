@@ -256,6 +256,42 @@ function renderReadiness() {
   button.textContent = bundle.event.status === EVENT_STATUSES.ACTIVE ? 'האירוע פעיל' : 'פרסם לו״ז והפעל אירוע';
 }
 
+// גרסה חדשה של תבנית סוג הגיבוש (למשל מדדי הערכה שנוספו לתחנה) — אפשר להחיל אותה
+// גם על אירוע שכבר פעיל, כל עוד היא לא משנה תחנות או סוג מדידה (catalogUpgradeIssues).
+async function renderCatalogUpgrade(event) {
+  const box = document.getElementById('catalog-upgrade');
+  box.hidden = true;
+  if (!event?.formationTypeId || ![EVENT_STATUSES.DRAFT, EVENT_STATUSES.ACTIVE].includes(event.status)) return;
+  let upgrade = null;
+  try { upgrade = await catalogs.eventUpgrade(event); } catch (_) { return; }
+  if (!upgrade || currentEventId !== event.id) return;
+  document.getElementById('catalog-upgrade-title').textContent =
+    `קיימת גרסת הגדרות ${upgrade.revision} ל${FORMATION_TYPES[event.formationTypeId]} (האירוע על גרסה ${event.formationTypeRevision}).`;
+  document.getElementById('catalog-upgrade-changes').replaceChildren(...(upgrade.issues.length ? upgrade.issues : upgrade.changes)
+    .map(text => Object.assign(document.createElement('li'), { textContent:text })));
+  const button = document.getElementById('catalog-upgrade-button');
+  button.hidden = upgrade.issues.length > 0;
+  document.getElementById('catalog-upgrade-note').textContent = upgrade.issues.length
+    ? 'לא ניתן להחיל את הגרסה על אירוע קיים, כי היא משנה דברים שכבר נאספו בהם נתונים. היא תחול על אירועים חדשים.'
+    : event.status === EVENT_STATUSES.ACTIVE
+      ? 'העדכון לא משנה תחנות או נתונים שנאספו. אחרי העדכון יש לרענן את האפליקציה במכשירי המעריכים.'
+      : 'העדכון לא משנה תחנות או נתונים שנאספו.';
+  box.hidden = false;
+}
+
+document.getElementById('catalog-upgrade-button').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (!currentEventId) return;
+  if (!confirm('להחיל את הגדרות התחנות החדשות על האירוע? הפעולה לא משנה תחנות או נתונים שכבר נאספו.')) return;
+  setBusy(button, true, 'מעדכן…');
+  try {
+    const result = await catalogs.upgradeEvent(currentEventId, currentUser.uid);
+    await refreshBundle();
+    showToast(`הגדרות האירוע עודכנו לגרסה ${result.revision}.`, 'success');
+  } catch (error) { showToast(error.message, 'error'); }
+  finally { setBusy(button, false); }
+});
+
 function renderWorkspace() {
   document.getElementById('event-picker').hidden = true;
   document.getElementById('setup-workspace').hidden = false;
@@ -263,6 +299,7 @@ function renderWorkspace() {
   document.getElementById('event-formation-type').textContent = bundle.event.formationTypeId
     ? `${FORMATION_TYPES[bundle.event.formationTypeId]} · גרסת הגדרות ${bundle.event.formationTypeRevision}`
     : 'אירוע קיים · הגדרות תחנות ותיקות';
+  renderCatalogUpgrade(bundle.event);
   document.getElementById('event-status').textContent = bundle.event.status === EVENT_STATUSES.ACTIVE ? 'אירוע פעיל' : 'טיוטה';
   document.getElementById('team-numbers').value = teamIds().map(Number).join(', ');
   document.getElementById('open-schedule-button').href =

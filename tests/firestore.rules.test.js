@@ -58,6 +58,63 @@ test('formation catalogs: concurrent seeding, independent versions, captured pub
   await assertFails(setDoc(doc(db,'formationTypes','oketz_girls','versions','1'), girls));
 });
 
+test('formation catalogs: an active event can be upgraded to a newer published version with the same stations only', async () => {
+  const db = userDb('admin1');
+  const catalogs = createFormationCatalogRepository(db, catalogDefaults);
+  await catalogs.initialize('admin1');
+  const repo = createEventSetupRepository(db, {uid:'admin1',role:'admin'});
+  const id = await repo.createDraft('גיבוש לוחמות', {formationTypeId:'oketz_girls'});
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const seedDb = context.firestore();
+    await updateDoc(doc(seedDb,'events',id),{status:'active'});
+    await setDoc(doc(seedDb,'settings','activeEvent'),{eventId:id,status:'active'});
+  });
+  const eventOf = async () => ({id, ...(await getDoc(doc(db,'events',id))).data()});
+  assert.equal(await catalogs.eventUpgrade(await eventOf()), null);
+
+  // the admin adds the two criteria to the tent march in the girls template (revision 2)
+  const girls = await catalogs.loadType('oketz_girls');
+  girls.types.tentMarch.params = [
+    {id:'activity', name:'אקטיביות', quickNotes:[]}, {id:'social_intelligence', name:'אינטליגנציה חברתית', quickNotes:[]}
+  ];
+  await catalogs.publish(girls, 'admin1');
+  const pending = await catalogs.eventUpgrade(await eventOf());
+  assert.equal(pending.revision, 2);
+  assert.deepEqual(pending.issues, []);
+  assert.deepEqual(pending.changes, ['מסע אוהל: נוספו מדדים — אקטיביות, אינטליגנציה חברתית']);
+
+  // not an admin: refused by the rules
+  await assert.rejects(createFormationCatalogRepository(userDb('evaluator1'), catalogDefaults).upgradeEvent(id, 'evaluator1'));
+  // moving only the revision, or writing a snapshot that is not a published version: refused
+  await assertFails(updateDoc(doc(db,'events',id), {formationTypeRevision:2}));
+  const v2 = (await getDoc(doc(db,'formationTypes','oketz_girls','versions','2'))).data();
+  const forged = writeBatch(db);
+  forged.set(doc(db,'events',id,'configuration','stations'), {...v2, types:{...v2.types, crawls:{...v2.types.crawls, name:'זיוף'}}});
+  forged.update(doc(db,'events',id), {formationTypeRevision:2});
+  await assertFails(forged.commit());
+
+  const result = await catalogs.upgradeEvent(id, 'admin1');
+  assert.equal(result.revision, 2);
+  const upgraded = await eventOf();
+  assert.equal(upgraded.formationTypeRevision, 2);
+  assert.equal(upgraded.status, 'active');
+  assert.deepEqual((await catalogs.loadEvent(upgraded)).types.tentMarch.params.map(p => p.id), ['activity','social_intelligence']);
+  assert.equal(await catalogs.eventUpgrade(upgraded), null);
+
+  // a version that reorders the stations is refused by the client check and by the rules
+  const reordered = await catalogs.loadType('oketz_girls');
+  reordered.order = [...reordered.order].reverse();
+  reordered.stationMap = Object.fromEntries(reordered.order.map((station, index) => [String(index + 1).padStart(2,'0'), station]));
+  await catalogs.publish(reordered, 'admin1');
+  assert.match((await catalogs.eventUpgrade(upgraded)).issues.join(), /סדר/);
+  await assert.rejects(catalogs.upgradeEvent(id, 'admin1'), /סדר/);
+  const v3 = (await getDoc(doc(db,'formationTypes','oketz_girls','versions','3'))).data();
+  const direct = writeBatch(db);
+  direct.set(doc(db,'events',id,'configuration','stations'), v3);
+  direct.update(doc(db,'events',id), {formationTypeRevision:3});
+  await assertFails(direct.commit());
+});
+
 test('formation catalogs: only admin publishes, event creation requires the atomic snapshot', async () => {
   const db = userDb('admin1');
   const catalogs = createFormationCatalogRepository(db, catalogDefaults);

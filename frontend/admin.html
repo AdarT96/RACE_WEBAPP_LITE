@@ -1650,7 +1650,16 @@
   }
 
   window.updateStParamName = (pi, v) => {
-    stationTypesData[currentStType].params[pi].name = (v || '').trim();
+    const params = stationTypesData[currentStType].params;
+    const param = params[pi];
+    param.name = (v || '').trim();
+    // פרמטר שנוסף עכשיו (מזהה custom_) ושמו הוא תכונה מוכרת ("אקטיביות", "אינטליגנציה חברתית"…)
+    // מקבל את מזהה התכונה — אחרת הציונים בתחנה לא נכנסים לממוצע התכונה של המועמד.
+    // מזהה קיים שאינו custom_ לא משתנה: כבר ניתנו בו ציונים.
+    const known = (window.TRAIT_IDS_BY_NAME || {})[param.name];
+    if (known && String(param.id || '').startsWith('custom_') && !params.some((other, index) => index !== pi && other.id === known)) {
+      param.id = known;
+    }
     setStTypeStatus('שינויים לא שמורים');
   };
   window.removeStParam = (pi) => {

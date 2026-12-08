@@ -1,5 +1,8 @@
 import { doc, getDoc, onSnapshot, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js';
-import { FORMATION_TYPES, legacyCatalog, seedFormationCatalogs, validateCatalog, assertEventCatalog, isTypedEvent } from './formation-catalog.js';
+import {
+  FORMATION_TYPES, legacyCatalog, seedFormationCatalogs, validateCatalog, assertEventCatalog, isTypedEvent,
+  catalogUpgradeIssues, catalogUpgradeSummary
+} from './formation-catalog.js';
 
 // Repository lifetime = one authenticated page. No module-global cache that can
 // leak a previous user's/event's configuration. Rejected reads are retryable.
@@ -74,6 +77,42 @@ export function createFormationCatalogRepository(db, defaults) {
       const catalog = validateCatalog(version.data());
       if (catalog.formationTypeId !== id || catalog.revision !== head.data().revision) throw new Error('גרסת סוג הגיבוש אינה תואמת.');
       return catalog;
+    },
+    // יש גרסה חדשה יותר של התבנית מזו שהאירוע נעול עליה? מחזיר מה תשנה והאם מותר להחיל.
+    async eventUpgrade(event) {
+      if (!isTypedEvent(event)) return null;
+      const head = await getDoc(headRef(event.formationTypeId));
+      if (!head.exists() || !(head.data().revision > event.formationTypeRevision)) return null;
+      const [current, version] = await Promise.all([
+        getDoc(doc(db, 'events', event.id, 'configuration', 'stations')), getDoc(versionRef(event.formationTypeId, head.data().revision))
+      ]);
+      if (!current.exists() || !version.exists()) return null;
+      const next = validateCatalog(version.data());
+      return { revision:next.revision, issues:catalogUpgradeIssues(current.data(), next), changes:catalogUpgradeSummary(current.data(), next) };
+    },
+    // מחיל את הגרסה האחרונה של התבנית על אירוע קיים — עותק האירוע והגרסה שלו יחד,
+    // באותה טרנזקציה. חסום אם השינוי עלול לפגוע בנתונים שכבר נאספו (catalogUpgradeIssues).
+    async upgradeEvent(eventId, uid) {
+      return runTransaction(db, async transaction => {
+        const eventRef = doc(db, 'events', String(eventId));
+        const configRef = doc(db, 'events', String(eventId), 'configuration', 'stations');
+        const eventSnapshot = await transaction.get(eventRef);
+        if (!eventSnapshot.exists()) throw new Error('האירוע אינו קיים.');
+        const event = { id:eventSnapshot.id, ...eventSnapshot.data() };
+        if (!isTypedEvent(event)) throw new Error('לאירוע זה אין סוג גיבוש — אין מה לעדכן.');
+        const [current, head] = await Promise.all([transaction.get(configRef), transaction.get(headRef(event.formationTypeId))]);
+        if (!current.exists()) throw new Error('הגדרות התחנות של האירוע חסרות.');
+        assertEventCatalog(event, current.data());
+        if (!head.exists()) throw new Error('סוג הגיבוש טרם הוגדר.');
+        const version = await transaction.get(versionRef(event.formationTypeId, head.data().revision));
+        if (!version.exists()) throw new Error('גרסת סוג הגיבוש חסרה.');
+        const next = validateCatalog(version.data());
+        const issues = catalogUpgradeIssues(current.data(), next);
+        if (issues.length) throw new Error(issues.join(' '));
+        transaction.set(configRef, version.data());
+        transaction.update(eventRef, { formationTypeRevision:next.revision, updatedAt:serverTimestamp(), updatedBy:uid });
+        return { revision:next.revision, changes:catalogUpgradeSummary(current.data(), next) };
+      });
     },
     async publish(catalog, uid) {
       const base = validateCatalog(JSON.parse(JSON.stringify(catalog)));
