@@ -45,3 +45,38 @@ test('event type and revision must exactly match, never fall back to boys', () =
   assert.throws(() => assertEventCatalog({...event, formationTypeId:'oketz_boys'}, catalog));
   assert.throws(() => assertEventCatalog({...event, formationTypeRevision:2}, catalog));
 });
+
+// ── עדכון הגדרות של אירוע קיים לגרסה חדשה של התבנית ──
+import { catalogUpgradeIssues, catalogUpgradeSummary } from '../frontend/js/formation-catalog.js';
+const girlsV1 = () => seedFormationCatalogs(baseline())[1];
+const withTentParams = catalog => {
+  const next = JSON.parse(JSON.stringify(catalog));
+  next.revision = catalog.revision + 1;
+  next.types.tentMarch.params = [
+    { id:'activity', name:'אקטיביות', quickNotes:['יוזמה'] },
+    { id:'social_intelligence', name:'אינטליגנציה חברתית', quickNotes:[] }
+  ];
+  return validateCatalog(next);
+};
+
+test('adding evaluation criteria to the tent march is a safe upgrade for a running event', () => {
+  const current = girlsV1();
+  const next = withTentParams(current);
+  assert.deepEqual(catalogUpgradeIssues(current, next), []);
+  assert.deepEqual(catalogUpgradeSummary(current, next), ['מסע אוהל: נוספו מדדים — אקטיביות, אינטליגנציה חברתית']);
+  // field order from the server must not matter
+  const reordered = JSON.parse(JSON.stringify(next));
+  reordered.types.tentMarch = Object.fromEntries(Object.entries(reordered.types.tentMarch).reverse());
+  assert.deepEqual(catalogUpgradeIssues(current, reordered), []);
+});
+
+test('changes that would break collected data are refused', () => {
+  const current = girlsV1();
+  const bump = mutate => { const next = withTentParams(current); mutate(next); return next; };
+  assert.match(catalogUpgradeIssues(current, current).join(), /אין גרסה חדשה/);
+  assert.match(catalogUpgradeIssues(current, bump(n => { n.types.sprints.measure = 'reps'; })).join(), /סוג המדידה/);
+  assert.match(catalogUpgradeIssues(current, bump(n => { n.types.sprints.name = 'ספרינט'; })).join(), /שם התחנה/);
+  assert.match(catalogUpgradeIssues(current, bump(n => { n.types.sprints.params = []; })).join(), /הוסר/);
+  assert.match(catalogUpgradeIssues(current, bump(n => { n.order = [...n.order].reverse(); })).join(), /סדר/);
+  assert.match(catalogUpgradeIssues(current, bump(n => { n.formationTypeId = 'oketz_boys'; })).join(), /סוג הגיבוש/);
+});

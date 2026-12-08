@@ -103,3 +103,57 @@ export function assertEventCatalog(event, catalog) {
 export function isTypedEvent(event) {
   return Boolean(event?.formationTypeId || event?.formationConfigSchemaVersion || event?.formationTypeRevision);
 }
+
+// עדכון הגדרות של אירוע קיים (גם פעיל) לגרסה חדשה של התבנית — רק שינויים שלא
+// פוגעים בנתונים שכבר נאספו: הוספת מדדי הערכה, הערות מהירות, הנחיה, כינויים, עצימות
+// ותווית מדידה. אסור: להוסיף/להסיר/להזיז תחנה, לשנות שם תחנה (טאב ב-Sheets),
+// לשנות סוג מדידה, או להסיר/לשנות מזהה של מדד קיים (ציונים שכבר ניתנו).
+// מחזיר רשימת סיבות לחסימה; רשימה ריקה = מותר.
+export function catalogUpgradeIssues(current, next) {
+  const issues = [];
+  if (!current || !next) return ['חסרות הגדרות להשוואה.'];
+  if (next.formationTypeId !== current.formationTypeId) issues.push('סוג הגיבוש בגרסה החדשה שונה מסוג האירוע.');
+  if (!(Number(next.revision) > Number(current.revision))) issues.push('אין גרסה חדשה יותר מזו של האירוע.');
+  const sameList = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
+  if (!sameList(current.order, next.order)) issues.push('רשימת התחנות או הסדר שלהן השתנו — לא ניתן להחיל על אירוע קיים.');
+  const map = value => JSON.stringify(Object.entries(value || {}).sort(([a], [b]) => a.localeCompare(b)));
+  if (map(current.stationMap) !== map(next.stationMap)) issues.push('מיפוי התחנות השתנה — לא ניתן להחיל על אירוע קיים.');
+  for (const id of current.order || []) {
+    const before = current.types?.[id], after = next.types?.[id];
+    if (!before || !after) continue;
+    const name = before.name || id;
+    if (after.name !== before.name) issues.push(`שם התחנה "${name}" השתנה (משנה את הטאב ב-Sheets).`);
+    if (after.measure !== before.measure || (after.measureInput || 'tap') !== (before.measureInput || 'tap')) {
+      issues.push(`סוג המדידה בתחנה "${name}" השתנה.`);
+    }
+    const nextIds = new Set((after.params || []).map(param => param.id));
+    (before.params || []).filter(param => !nextIds.has(param.id))
+      .forEach(param => issues.push(`המדד "${param.name}" הוסר מהתחנה "${name}" — ציונים שכבר ניתנו בו יאבדו.`));
+  }
+  return issues;
+}
+
+// השוואה שאינה תלויה בסדר השדות (Firestore לא מבטיח סדר שדות במפה)
+const stable = value => JSON.stringify(value, (key, item) => (item && typeof item === 'object' && !Array.isArray(item)
+  ? Object.fromEntries(Object.keys(item).sort().map(name => [name, item[name]])) : item));
+
+// תיאור קצר של מה שהעדכון מוסיף, להצגה למנהל לפני האישור.
+export function catalogUpgradeSummary(current, next) {
+  const lines = [];
+  for (const id of next?.order || []) {
+    const before = current?.types?.[id], after = next?.types?.[id];
+    if (!before || !after) continue;
+    const known = new Set((before.params || []).map(param => param.id));
+    const added = (after.params || []).filter(param => !known.has(param.id)).map(param => param.name);
+    const renamed = (after.params || []).filter(param => {
+      const old = (before.params || []).find(item => item.id === param.id);
+      return old && old.name !== param.name;
+    }).map(param => param.name);
+    const other = stable({ ...before, params: undefined }) !== stable({ ...after, params: undefined }) ||
+      stable((before.params || []).map(p => p.quickNotes)) !== stable((after.params || []).filter(p => known.has(p.id)).map(p => p.quickNotes));
+    if (added.length) lines.push(`${after.name}: נוספו מדדים — ${added.join(', ')}`);
+    if (renamed.length) lines.push(`${after.name}: שם מדד עודכן — ${renamed.join(', ')}`);
+    if (!added.length && !renamed.length && other) lines.push(`${after.name}: עודכנו הנחיה / הערות מהירות`);
+  }
+  return lines;
+}

@@ -382,6 +382,14 @@ service cloud.firestore {
       allow update: if isAdmin() && !request.resource.data.diff(resource.data).affectedKeys()
         .hasAny(['formationTypeId', 'formationTypeRevision', 'formationConfigSchemaVersion']) &&
         (request.resource.data.status != 'active' || resource.data.status == 'active' || hasPublishedSchedule(eventId));
+      // Admin applies a newer published template version to an existing event (also
+      // active): only the revision moves, together with the event's configuration
+      // snapshot in the same write (checked there: same stations, published version).
+      allow update: if isAdmin() && resource.data.get('formationConfigSchemaVersion', 0) == 1 &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['formationTypeRevision', 'updatedAt', 'updatedBy']) &&
+        request.resource.data.formationTypeRevision is int &&
+        request.resource.data.formationTypeRevision > resource.data.formationTypeRevision &&
+        getAfter(/databases/$(database)/documents/events/$(eventId)/configuration/stations).data.revision == request.resource.data.formationTypeRevision;
       allow delete: if purgeableEvent(eventId);
 
       function validEventConfiguration() {
@@ -402,7 +410,16 @@ service cloud.firestore {
           !exists(/databases/$(database)/documents/events/$(eventId)) &&
           getAfter(/databases/$(database)/documents/events/$(eventId)).data.formationConfigSchemaVersion == 1 &&
           request.resource.data == get(/databases/$(database)/documents/formationTypes/$(request.resource.data.formationTypeId)/versions/$(string(request.resource.data.revision))).data;
-        allow update: if false;
+        // Upgrade to a newer published (immutable) template version: identical station
+        // list and station map, so team station maps and collected data stay valid.
+        // The event's revision moves in the same write (event update rule above).
+        allow update: if isAdmin() && configId == 'stations' &&
+          request.resource.data.formationTypeId == resource.data.formationTypeId &&
+          request.resource.data.revision is int && request.resource.data.revision > resource.data.revision &&
+          request.resource.data.order == resource.data.order &&
+          request.resource.data.stationMap == resource.data.stationMap &&
+          request.resource.data == get(/databases/$(database)/documents/formationTypes/$(resource.data.formationTypeId)/versions/$(string(request.resource.data.revision))).data &&
+          getAfter(/databases/$(database)/documents/events/$(eventId)).data.formationTypeRevision == request.resource.data.revision;
         allow delete: if purgeableEvent(eventId);
       }
 
