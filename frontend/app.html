@@ -2179,6 +2179,12 @@
     ), snapshot => {
       candidatesByTeam.set(teamNumber, snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
       if (candidateRoute() && candidateTeam() === teamNumber) renderCandidatePicker();
+      // תחנה כללית פתוחה: מועמד שנשר עכשיו יורד מהרשת בלי רענון
+      if (isGeneralStationRace(currentRace) && currentRace.team === teamNumber) {
+        currentRace.participantIds = activeTeamParticipantsFor(teamNumber);
+        if (stationNoteSelectedPid && !currentRace.participantIds.includes(String(stationNoteSelectedPid))) stationNoteSelectedPid = null;
+        renderGeneralStation();
+      }
     }, error => showToast('שגיאה בעדכון מצבי המועמדים: ' + errorText(error), 'error'));
   }
 
@@ -2833,9 +2839,20 @@
 
   // תחנה כללית: אין סבבים. "סבב 0" מדומה מחזיק את הערכת התחנה; סבבים אמיתיים
   // שנשמרו לפני שהתחנה סווגה ככללית נקראים מתחתיו כנתון ישן.
+  // המועמדים הפעילים בצוות לפי המצב החי (candidatesByTeam) — אותו כלל כמו בתחילת סבב.
+  function activeTeamParticipantsFor(team) {
+    const roster = uniqueParticipantIds((teamsCache[team] || {}).participants || []);
+    const known = new Map((candidatesByTeam.get(team) || []).map(candidate => [String(candidate.participantId), candidate]));
+    return activeParticipantIds({ id: team, teamNumber: team, participantIds: roster },
+      roster.map(participantId => normalizeCandidateRecord(known.get(String(participantId)) || null, { team, participantId })));
+  }
+
   function showGeneralStation(realRaces) {
+    // אין בתחנה כללית סבב שמקפיא רשימה, ולכן מועמד שנשר (הדחה/פרישה שאושרה) יורד מהרשת
+    // מיד; הערכה שכבר נשמרה לו נשארת ומסונכרנת כרגיל.
     const general = generalStationRace({
-      eventId: activeFormationEvent.id, team: selectedTeam, station: selectedStation
+      eventId: activeFormationEvent.id, team: selectedTeam, station: selectedStation,
+      participantIds: activeTeamParticipantsFor(selectedTeam)
     });
     detachEvaluatorArrivalSubscription();
     if (currentRaceId !== general.id) { stationNoteSelectedPid = null; localReps = {}; }
