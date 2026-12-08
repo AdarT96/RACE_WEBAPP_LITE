@@ -5,7 +5,7 @@ import {
   CANDIDATE_SCHEMA_VERSION, FORMATION_EVENT_SCHEMA_VERSION
 } from './formation-operations-model.js';
 import {
-  EVENT_SETUP_SCHEMA_VERSION, EVENT_STATUSES, normalizeEventStaff, normalizeEventTeamId, newEventTeamData
+  EVENT_SETUP_SCHEMA_VERSION, EVENT_STATUSES, normalizeEventStaff, normalizeEventTeamId, newEventTeamData, sameDocumentData
 } from './event-setup-model.js';
 import { EVENT_STAFFING_SCHEMA_VERSION, roleNeedsTeam } from './roles.js';
 import { planEventRoster, PROFILE_FIELDS } from './event-roster-plan.js';
@@ -108,7 +108,8 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
               return;
             }
             const { id, ...expected } = team.previousTeam;
-            if (!currentTeams[index].exists() || JSON.stringify(currentTeams[index].data()) !== JSON.stringify(expected)) {
+            // השוואה שאינה תלויה בסדר השדות — שינוי אמיתי עדיין נחסם
+            if (!currentTeams[index].exists() || !sameDocumentData(currentTeams[index].data(), expected)) {
               throw new Error(`נתוני צוות ${Number(team.team)} השתנו במכשיר אחר.`);
             }
           });

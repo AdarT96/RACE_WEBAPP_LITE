@@ -1,8 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  eventSetupReadiness, eventTeamIds, normalizeEventStaff, normalizeEventTeamId
+  eventSetupReadiness, eventTeamIds, normalizeEventStaff, normalizeEventTeamId, sameDocumentData
 } from '../frontend/js/event-setup-model.js';
+
+test('team documents compare equal regardless of field order (import conflict check)', () => {
+  const stamp = (seconds, nanoseconds = 0) => ({ seconds, nanoseconds, toMillis() { return seconds * 1000; } });
+  // production returned stationMap as 04,05,…,01,03 — same data, different order
+  const fromList = { teamNumber: '01', active: true, participantIds: [], updatedAt: stamp(100, 5),
+    stationMap: { '01': 'jerrycans', '02': 'stretcher', '03': 'crawls', '04': 'sprints', '10': 'spiderWeb' } };
+  const fromTransaction = { stationMap: { '04': 'sprints', '10': 'spiderWeb', '02': 'stretcher', '01': 'jerrycans', '03': 'crawls' },
+    updatedAt: stamp(100, 5), participantIds: [], active: true, teamNumber: '01' };
+  assert.notEqual(JSON.stringify(fromList), JSON.stringify(fromTransaction));
+  assert.equal(sameDocumentData(fromList, fromTransaction), true);
+  // a real change is still a change
+  assert.equal(sameDocumentData(fromList, { ...fromTransaction, participantIds: ['101'] }), false);
+  assert.equal(sameDocumentData(fromList, { ...fromTransaction, updatedAt: stamp(100, 6) }), false);
+  assert.equal(sameDocumentData(fromList, { ...fromTransaction, stationMap: { ...fromTransaction.stationMap, '03': 'tent' } }), false);
+  // array order is meaningful
+  assert.equal(sameDocumentData({ ids: ['1', '2'] }, { ids: ['2', '1'] }), false);
+});
 
 const schedule = {
   teamIds: ['01', '02'],

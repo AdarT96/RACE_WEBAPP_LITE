@@ -20,6 +20,26 @@ export const ARTIFACT_STATUSES = Object.freeze({
 });
 
 const boundedText = (value, maximum) => String(value ?? '').trim().replace(/\s+/g, ' ').slice(0, maximum);
+
+// השוואת שני עותקים של אותו מסמך Firestore בלי תלות בסדר השדות.
+// השרת לא מבטיח סדר שדות במפה (stationMap חזר בייצור כ-04,05,…,01,03), ובאובייקט
+// JS מפתחות "01".."09" נשארים בסדר ההגעה — לכן JSON.stringify של אותו מסמך משתי
+// קריאות שונות (רשימה / טרנזקציה) יכול להיות שונה, וייבוא נכשל ב"השתנו במכשיר אחר".
+function canonical(value) {
+  if (value && typeof value.toMillis === 'function' && 'seconds' in value) {
+    return { $timestamp: [Number(value.seconds), Number(value.nanoseconds || 0)] };
+  }
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+  }
+  return value;
+}
+
+export function sameDocumentData(left, right) {
+  return JSON.stringify(canonical(left ?? null)) === JSON.stringify(canonical(right ?? null));
+}
+
 export function normalizeEventTeamId(value) {
   return padScheduleTeam(value);
 }
