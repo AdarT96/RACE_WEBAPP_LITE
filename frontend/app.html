@@ -1197,7 +1197,9 @@
     activeParticipantIds, clearanceStatusLabel, dropoutReasonLabel, normalizeCandidateRecord
   } from "./js/formation-operations-model.js";
   import { createFormationOperationsRepository } from "./js/formation-operations-repository.js";
-  import { evaluationTargetFromSearch, resolveInitialStation, stationOptionLabel, stationOutsideSchedule } from "./js/app-navigation-model.js";
+  import {
+    STATION_PICKER_MORE, evaluationTargetFromSearch, resolveInitialStation, stationOutsideSchedule, stationPickerOptions
+  } from "./js/app-navigation-model.js";
   import { initCollapsibleCards } from "./js/collapsible-cards.js";
   import {
     arrivalEntriesInOrder, moveParticipantInOrder
@@ -1238,6 +1240,8 @@
   // קודם המפק״צ בחר תחנה, והטעינה החזירה את התחנה של הלו״ז — והסבב נפתח בה.
   let stationChosenByUser = false;
   let teamScheduleProjection = null;   // הלו״ז של הצוות, להתראה על תחנה שאינה בו
+  let stationsWithTeamRounds = [];     // תחנות שיש בהן סבבים לצוות — נשארות ברשימה גם מחוץ ללו״ז
+  let stationPickerShowAll = false;    // "עוד תחנות…" — כל הקטלוג ברשימה
   let racesForContext = [];        // all rounds for selected team+station, oldest first
   let latestRace = null;           // newest round; lifecycle actions always target this
   let currentRace = null;          // round currently viewed/evaluated
@@ -1889,16 +1893,9 @@
       return;
     }
 
-    // Populate station selector
+    // רשימת התחנות נבנית אחרי שהלו״ז והסבבים של הצוות נטענו (renderStationPicker)
     const stationSel = document.getElementById('station-select');
     stationSel.innerHTML = '';
-    const stCount = stationOrder.length;
-    for (let i = 1; i <= stCount; i++) {
-      const id = pad2(i);
-      const opt = document.createElement('option');
-      opt.value = id; opt.textContent = id;
-      stationSel.appendChild(opt);
-    }
 
     const evaluationTarget = evaluationTargetFromSearch(location.search);
 
@@ -1943,33 +1940,33 @@
     // נתוני הצוות, הלו״ז שלו והתחנה הפעילה אינם תלויים זה בזה — נקראים יחד.
     // The schedule recommends the initial station only. Once this page is open,
     // manual station changes remain under the user's control.
-    const [, scheduleProjection, runningStation] = selectedTeam
+    const [, scheduleProjection, activity] = selectedTeam
       ? await Promise.all([
         loadTeamData(selectedTeam),
         loadTeamScheduleProjection(selectedTeam),
-        findRunningStationForTeam(selectedTeam)
+        loadTeamStationActivity(selectedTeam)
       ])
-      : [null, null, ''];
+      : [null, null, { runningStation: '', stations: [] }];
     markLoad('team data loaded');
     teamScheduleProjection = scheduleProjection;
+    stationsWithTeamRounds = activity.stations;
 
-    // Update station labels using teamData if loaded
-    refreshStationDropdownLabels();
-
-    const availableStations = Array.from(stationSel.options).map(option => option.value);
+    // קישור ישיר או סבב רץ יכולים להפנות גם לתחנה שאינה בלו״ז — ההחלטה מול כל הקטלוג,
+    // והתחנה שנבחרה תמיד נכנסת לרשימה (מסומנת "לא בלו״ז").
+    const availableStations = catalogStationIds();
     const initialStation = resolveInitialStation({
       explicitStation: evaluationTarget.station,
-      runningStation,
+      runningStation: activity.runningStation,
       scheduleProjection,
       savedStation: localStorage.getItem('lite:lastStation') || '',
       availableStations
     });
     if (!stationChosenByUser) {
       selectedStation = initialStation.stationId || availableStations[0] || null;
-      stationSel.value = selectedStation || '';
       if (selectedStation) localStorage.setItem('lite:lastStation', selectedStation);
-      warnIfStationOutsideSchedule(selectedStation);
     }
+    renderStationPicker();
+    if (!stationChosenByUser) warnIfStationOutsideSchedule(selectedStation);
 
     if (selectedTeam) {
       // תחנה שנבחרה ידנית כבר נטענה ב-onStationChange
@@ -2002,8 +1999,11 @@
     }
   }
 
-  async function findRunningStationForTeam(team) {
-    if (!activeFormationEvent || !team) return '';
+  // קריאה אחת של סבבי הצוות: התחנה שבה סבב רץ (לפתיחה), וכל התחנות שיש בהן סבבים —
+  // כדי שתחנה שירדה מהלו״ז אבל יש בה נתונים תישאר ברשימת התחנות.
+  async function loadTeamStationActivity(team) {
+    const empty = { runningStation: '', stations: [] };
+    if (!activeFormationEvent || !team) return empty;
     try {
       const constraints = [
         where('eventId', '==', activeFormationEvent.id), where('team', '==', team)
@@ -2012,11 +2012,14 @@
         constraints.push(where('evaluationSchemaVersion', '==', EVALUATION_SCHEMA_VERSION));
       }
       const snapshot = await getDocs(query(collection(db, 'races'), ...constraints));
-      return snapshot.docs.map(item => ({ id:item.id, ...item.data() }))
-        .filter(race => isSessionEffectivelyRunning(race))
-        .sort((left, right) => tsToMs(right.startedAt) - tsToMs(left.startedAt))[0]?.station || '';
+      const races = snapshot.docs.map(item => ({ id:item.id, ...item.data() }));
+      return {
+        runningStation: races.filter(race => isSessionEffectivelyRunning(race))
+          .sort((left, right) => tsToMs(right.startedAt) - tsToMs(left.startedAt))[0]?.station || '',
+        stations: [...new Set(races.map(race => String(race.station || '')).filter(Boolean))]
+      };
     } catch (error) {
-      return '';
+      return empty;
     }
   }
 
@@ -2227,14 +2230,27 @@
     return adminTeamsPreload;
   }
 
-  function refreshStationDropdownLabels() {
-    const teamData = selectedTeam ? teamsCache[selectedTeam] : null;
+  function catalogStationIds() {
+    return stationOrder.map((_, index) => pad2(index + 1));
+  }
+
+  // רשימת התחנות לפי הגיבוש בפועל (stationPickerOptions): תחנות הלו״ז של הצוות לפי
+  // הסדר ועם השעות, תחנות עם סבבים/התחנה הנבחרת, ו"עוד תחנות…" לשינוי לא מתוכנן בשטח.
+  function renderStationPicker() {
     const sel = document.getElementById('station-select');
     if (!sel) return;
-    Array.from(sel.options).forEach(opt => {
-      const id = opt.value;
-      opt.textContent = stationOptionLabel(id, stationDisplayName(id, teamData), teamScheduleProjection);
+    const teamData = selectedTeam ? teamsCache[selectedTeam] : null;
+    const { options, hiddenCount } = stationPickerOptions({
+      stationIds: catalogStationIds(),
+      nameFor: id => stationDisplayName(id, teamData),
+      projection: teamScheduleProjection,
+      stationsWithData: stationsWithTeamRounds,
+      selected: selectedStation,
+      showAll: stationPickerShowAll
     });
+    sel.replaceChildren(...options.map(option => new Option(option.label, option.id)));
+    if (hiddenCount) sel.appendChild(new Option(`עוד ${hiddenCount} תחנות שאינן בלו״ז…`, STATION_PICKER_MORE));
+    sel.value = selectedStation || '';
   }
 
   // אותה אזהרה כמו בבחירה ידנית, גם כשהתחנה הגיעה מקישור ישיר או מהבחירה הקודמת.
@@ -2249,22 +2265,36 @@
     await commitPendingReps();
     selectedTeam = v || null;
     localStorage.setItem('lite:lastTeam', selectedTeam || '');
+    stationPickerShowAll = false;
     if (!selectedTeam) {
       detachRaceSubscription();
       if (candidatesTeamUnsubscribe) candidatesTeamUnsubscribe();
       candidatesTeamUnsubscribe = null;
       candidatesSubscribedTeam = null;
+      teamScheduleProjection = null;
+      stationsWithTeamRounds = [];
+      renderStationPicker();
       renderIdlePlaceholder('בחר צוות ותחנה כדי להתחיל.');
       return;
     }
-    // הלו״ז של הצוות החדש — אחרת סימון "לא בלו״ז" והאזהרה נשארים של הצוות הקודם
-    const [, projection] = await Promise.all([loadTeamData(selectedTeam), loadTeamScheduleProjection(selectedTeam)]);
+    // הלו״ז והסבבים של הצוות החדש — הרשימה, הסימון "לא בלו״ז" והאזהרה הם של הצוות הזה
+    const [, projection, activity] = await Promise.all([
+      loadTeamData(selectedTeam), loadTeamScheduleProjection(selectedTeam), loadTeamStationActivity(selectedTeam)
+    ]);
     teamScheduleProjection = projection;
-    refreshStationDropdownLabels();
+    stationsWithTeamRounds = activity.stations;
+    renderStationPicker();
     await loadCurrentSession();
   };
 
   window.onStationChange = async (v) => {
+    if (v === STATION_PICKER_MORE) {
+      // פותח את שאר הקטלוג לשינוי לא מתוכנן; הבחירה הנוכחית לא משתנה עד שבוחרים תחנה
+      stationPickerShowAll = true;
+      renderStationPicker();
+      showToast('נוספו לרשימה כל התחנות. תחנות שאינן בלו״ז מסומנות.', 'info');
+      return;
+    }
     stationChosenByUser = true;
     warnIfStationOutsideSchedule(v);
     await commitPendingReps();

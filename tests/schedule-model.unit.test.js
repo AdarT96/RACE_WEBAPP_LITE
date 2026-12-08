@@ -5,7 +5,7 @@ import {
   nextScheduleEntry, recommendedStationFromProjection, scheduleEntryAt, scheduleIssues, scheduleOpeningEntry
 } from '../frontend/js/schedule-model.js';
 import { stationIntensityFor } from '../frontend/js/station-intensity.js';
-import { evaluationTargetFromSearch, resolveInitialStation, stationOptionLabel, stationOutsideSchedule } from '../frontend/js/app-navigation-model.js';
+import { STATION_PICKER_MORE, evaluationTargetFromSearch, resolveInitialStation, stationOutsideSchedule, stationPickerOptions } from '../frontend/js/app-navigation-model.js';
 
 function masterSchedule() {
   return normalizeSchedule({
@@ -136,12 +136,58 @@ test('a station outside the team schedule is flagged; no schedule flags nothing'
   assert.equal(stationOutsideSchedule(projection, ''), false);
 });
 
-test('station dropdown labels mark stations outside the team schedule only', () => {
-  const projection = buildTeamScheduleProjection(masterSchedule(), '01');
-  assert.equal(stationOptionLabel('04', 'ספרינטים', projection), '04 — ספרינטים');
-  assert.equal(stationOptionLabel('07', 'תרגיל כושר דינמי', projection), '07 — תרגיל כושר דינמי · לא בלו״ז');
-  // without a published schedule nothing is marked
-  assert.equal(stationOptionLabel('07', 'תרגיל כושר דינמי', null), '07 — תרגיל כושר דינמי');
+// ── רשימת התחנות במסך המעריך/המפק״צ ──
+const catalog20 = Array.from({ length: 20 }, (_, i) => String(i + 1).padStart(2, '0'));
+const names = { '04': 'ספרינטים', '05': 'עצבים מברזל', '06': 'מגנן', '07': 'תרגיל כושר דינמי', '12': 'שדה מוקשים', '18': 'משולבת', '19': 'מסע אוהל' };
+const nameFor = id => names[id] || `תחנה ${Number(id)}`;
+const rotation = (id, date, startMinute, stationId) => ({ id, date, startMinute, kind: 'rotation', label: '', stationId, routeNumber: '1' });
+const picker = (entries, extra = {}) => stationPickerOptions({ stationIds: catalog20, nameFor, projection: { entries }, ...extra });
+
+test('station picker lists only the team schedule, in schedule order, with times', () => {
+  const { options, hiddenCount } = picker([
+    rotation('r3', '2026-12-08', 600, '05'),
+    rotation('r1', '2026-12-08', 480, '18'),
+    { id: 'g', date: '2026-12-08', startMinute: 540, kind: 'global', label: 'ארוחת בוקר', stationId: '', routeNumber: '' },
+    rotation('r4', '2026-12-08', 840, '19')
+  ]);
+  assert.deepEqual(options.map(o => o.label), ['18 — משולבת · 08:00', '05 — עצבים מברזל · 10:00', '19 — מסע אוהל · 14:00']);
+  assert.equal(hiddenCount, 17);
+});
+
+test('a station scheduled twice is one option with both slots (same day: times; days apart: dates)', () => {
+  const sameDay = picker([rotation('a', '2026-12-08', 480, '04'), rotation('b', '2026-12-08', 810, '04'), rotation('c', '2026-12-08', 600, '06')]);
+  assert.deepEqual(sameDay.options.map(o => o.label), ['04 — ספרינטים · 08:00, 13:30', '06 — מגנן · 10:00']);
+  const twoDays = picker([rotation('a', '2026-12-09', 615, '04'), rotation('b', '2026-12-07', 480, '04'), rotation('c', '2026-12-08', 480, '06')]);
+  assert.deepEqual(twoDays.options.map(o => o.label), ['04 — ספרינטים · 7.12 08:00, 9.12 10:15', '06 — מגנן · 8.12 08:00']);
+  assert.equal(twoDays.options.filter(o => o.id === '04').length, 1);
+  const many = picker([1, 2, 3, 4, 5].map(n => rotation(`r${n}`, '2026-12-08', 420 + n * 60, '04')));
+  assert.equal(many.options[0].label, '04 — ספרינטים · 08:00, 09:00, 10:00 +2');
+});
+
+test('stations outside the schedule stay listed when they hold rounds or are the selected station', () => {
+  const { options, hiddenCount } = picker([rotation('a', '2026-12-08', 480, '04')],
+    { stationsWithData: ['12', '04', '99'], selected: '07' });
+  assert.deepEqual(options.map(o => o.label), ['04 — ספרינטים · 08:00', '07 — תרגיל כושר דינמי · לא בלו״ז', '12 — שדה מוקשים · לא בלו״ז']);
+  assert.equal(hiddenCount, 17);
+});
+
+test('"more stations" reveals the rest of the catalog marked as unscheduled', () => {
+  const { options, hiddenCount } = picker([rotation('a', '2026-12-08', 480, '18')], { showAll: true });
+  assert.equal(options.length, 20);
+  assert.equal(options[0].label, '18 — משולבת · 08:00');
+  assert.equal(options[1].label, '01 — תחנה 1 · לא בלו״ז');
+  assert.equal(hiddenCount, 0);
+  assert.equal(STATION_PICKER_MORE, '__more__');
+});
+
+test('without a published schedule the picker is the whole catalog, unmarked', () => {
+  for (const projection of [null, { entries: [] }, { entries: [{ id: 'g', kind: 'global', stationId: '', date: '2026-12-08', startMinute: 480 }] }]) {
+    const result = stationPickerOptions({ stationIds: catalog20, nameFor, projection });
+    assert.equal(result.options.length, 20);
+    assert.equal(result.options[3].label, '04 — ספרינטים');
+    assert.equal(result.hiddenCount, 0);
+    assert.equal(result.scheduled, false);
+  }
 });
 
 test('station intensity remains descriptive metadata without a load policy', () => {
