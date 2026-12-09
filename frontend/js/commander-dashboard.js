@@ -19,6 +19,7 @@ import './station-operational-dialog.js';
 import { resolveActiveUserContext } from './active-user-context.js';
 import { createForegroundGate, markLoad } from './load-priority.js';
 import { openFirestore, signOutAndClearCache, getDocPatiently } from './firestore-cache.js';
+import { startLoadWatchdog } from './load-watchdog.js';
 import { mountMessageCenter } from './message-center.js';
 import { activeEventIdFromPointer } from './messages-model.js';
 import { createFormationCatalogRepository, browserCatalogDefaults } from './formation-catalog-repository.js';
@@ -60,6 +61,8 @@ let stationTypes = {};
 let candidateSearchQuery = '';
 // הודעות פנימיות הן עבודת רקע: מתחילות אחרי שהדשבורד הוצג (או שנחסם).
 const foreground = createForegroundGate();
+// דשבורד שנתקע על "טוען" (מטמון מקומי שלא עונה) נטען שוב ישירות מהשרת
+const loadWatchdog = startLoadWatchdog();
 let messageCenter = null;
 
 const text = (id, value) => {
@@ -86,6 +89,7 @@ function clearEventSubscriptions() {
 }
 
 function showBlocking(message) {
+  loadWatchdog.done();
   foreground.release();
   const block = document.getElementById('blocking-message');
   block.textContent = message;
@@ -154,6 +158,7 @@ function attachEvent(nextEventId) {
     }
     markLoad('event loaded');
     renderDashboard();
+    loadWatchdog.done();
     foreground.release();
   }, fail('האירוע')));
   eventSubscriptions.push(onSnapshot(collection(db, 'events', eventId, 'teams'), snapshot => {

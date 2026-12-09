@@ -7,7 +7,7 @@
     'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js'
   ];
   var CACHE_PREFIX = 'gibush-shell-';
-  var CACHE_VERSION = 'v8';
+  var CACHE_VERSION = 'v9';
   var CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
   // קבצי המעטפת שמוטמעים מראש בהתקנה. בדיקת יחידה מוודאת שהרשימה מכסה את כל
@@ -26,7 +26,7 @@
     'event-setup-model', 'event-setup-page', 'event-setup-repository', 'firebase-config',
     'firestore-cache', 'formation-alerts-model', 'formation-catalog', 'formation-catalog-repository', 'formation-operations-model',
     'formation-operations-repository', 'intake-model', 'intake-page', 'intake-repository',
-    'issue-report', 'load-priority', 'map-page', 'message-center', 'messages-model', 'messages-repository',
+    'issue-report', 'load-priority', 'load-watchdog', 'map-page', 'message-center', 'messages-model', 'messages-repository',
     'private-notes-repository', 'roles', 'round-navigation-model', 'schedule-excel-adapter',
     'schedule-model', 'schedule-page', 'schedule-publication-model', 'schedule-repository',
     'session-policy', 'staff-assignment', 'station-intensity', 'station-operational-dialog',
