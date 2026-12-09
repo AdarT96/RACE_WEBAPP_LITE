@@ -123,7 +123,7 @@ test('arrival rerenders do not rebuild or scroll tabs; new rounds render without
     document:{getElementById:id=>nodes[id] ||= {style:{}}},
     requestAnimationFrame:fn=>fn(), escHtml,
     supportsRoundTabs:()=>true, canEvaluate:()=>true,isOperator:()=>false,
-    isSessionEffectivelyRunning:()=>false,isSessionExpired:()=>false,
+    isSessionEffectivelyRunning:()=>false,isSessionExpired:()=>false,serverNowMs:()=>Date.now(),
     effectiveSessionElapsedMs:()=>null,formatMMSS:()=>'',
     roundNavigationSignature:'',roundNavigationSelectedId:null,
     currentRaceId:'r1',racesForContext:[{id:'r1',round:1}]
@@ -146,7 +146,7 @@ test('newer-round banner remains available after that round stops', () => {
   const context=vm.createContext({
     document:{getElementById:id=>nodes[id] ||= {style:{}}},
     setText:(id,value)=>nodes[id]=value,
-    canEvaluate:()=>true,supportsRoundTabs:()=>true,isSessionEffectivelyRunning:()=>false,
+    canEvaluate:()=>true,supportsRoundTabs:()=>true,isSessionEffectivelyRunning:()=>false,serverNowMs:()=>Date.now(),
     currentRaceId:'r1',currentRace:{id:'r1',round:1},latestRace:{id:'r2',round:2}
   });
   vm.runInContext(extract('  function renderLiveRoundBanner(', '  function queueExpiredSessionFinalization('),context);

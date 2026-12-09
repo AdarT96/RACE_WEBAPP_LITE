@@ -751,6 +751,7 @@
 <div class="container" id="offline-banner" role="status" aria-live="polite" hidden>
   <div class="offline-banner">📵 אין קליטה. ציונים וסדר הגעה נשמרים במכשיר ויישלחו כשהקליטה תחזור. התחלה וסיום סבב יתאפשרו רק עם קליטה.</div>
 </div>
+<div class="container alert alert-warning" id="clock-warning" role="status" hidden style="margin-top:8px"></div>
 <div class="container" id="arrival-save-status" role="status" aria-live="polite" hidden></div>
 <div class="container" id="stale-view-banner" role="status" aria-live="polite" hidden style="padding-top:12px">
   <div class="alert alert-warning" style="margin:0">⚠️ אין עדכון מהשרת כרגע — ייתכן שהמסך אינו מעודכן (סבב חדש עלול לא להופיע). בדוק קליטה לפני שממשיכים לדרג.</div>
@@ -1177,7 +1178,9 @@
     effectiveSessionElapsedMs,
     measuredElapsedMs,
     repetitionDurationsMs,
-    canRoleControlSession
+    canRoleControlSession,
+    serverNowMs,
+    stopConfirmationText
   } from "./js/session-policy.js";
   import { ISSUE_REPORT_CATEGORIES, buildIssueReportData } from "./js/issue-report.js";
   import {
@@ -1188,6 +1191,7 @@
   } from "./js/evaluation-model.js";
   import { createEvaluationRepository } from "./js/evaluation-repository.js";
   import { CATALOG_WRITE_FIELD } from './js/formation-catalog.js';
+  import { measureClockOffset } from './js/clock-offset.js';
   import { createArrivalRepository } from "./js/arrival-repository.js";
   import { createArrivalController } from "./js/arrival-controller.js";
   import { shouldFollowNewRound, viewedRoundId } from "./js/round-navigation-model.js";
@@ -1316,6 +1320,29 @@
     const catalog = await createFormationCatalogRepository(db, browserCatalogDefaults()).loadEvent(event);
     stationTypes = catalog.types;
     stationOrder = catalog.order;
+  }
+
+  // המנהל עדכן את הגדרות התחנות של האירוע (למשל מדדים למסע אוהל) — טוענים אותן מחדש
+  // בלי רענון. בגיבוש 8.12 מעריכים שלא רעננו המשיכו לעבוד עם ההגדרות הישנות.
+  let eventSettingsUnsubscribe = null;
+  function subscribeToEventSettings() {
+    if (!activeFormationEvent?.formationTypeId || eventSettingsUnsubscribe) return;
+    const eventId = activeFormationEvent.id;
+    eventSettingsUnsubscribe = onSnapshot(doc(db, 'events', eventId), async snapshot => {
+      if (!snapshot.exists() || activeFormationEvent?.id !== eventId) return;
+      const next = { id: snapshot.id, ...snapshot.data() };
+      if (next.formationTypeRevision === activeFormationEvent.formationTypeRevision) return;
+      try {
+        await loadStationTypes(next);
+        activeFormationEvent = { ...activeFormationEvent, ...next };
+        renderStationPicker();
+        applyGeneralStationMode();
+        if (currentRace) renderRace();
+        showToast(`הגדרות התחנות עודכנו (גרסה ${next.formationTypeRevision}).`, 'info');
+      } catch (error) {
+        showToast('הגדרות התחנות עודכנו, אך הטעינה נכשלה — רענן את הדף.', 'error');
+      }
+    }, () => {});
   }
 
   function privacyIsComplete(data) {
@@ -1586,7 +1613,7 @@
     }
   }
 
-  function currentIssueContext(nowMs = Date.now()) {
+  function currentIssueContext(nowMs = serverNowMs()) {
     const race = currentRace || latestRace;
     const stationType = currentStationType();
     const expired = isSessionExpired(race, nowMs);
@@ -1862,6 +1889,14 @@
 
     // רשת ביטחון: עבודת הרקע לא תחכה לנצח אם הסבב לא נטען (שגיאה, אין צוות)
     setTimeout(() => foreground.release(), 5000);
+    // שעון הטלפון מול השרת: שעון סבב, עצירה אוטומטית וזמני לחיצה לפי הזמן המתוקן.
+    // לא מעכב את הטעינה; טלפון עם שעון סוטה מקבל גם פס אזהרה קבוע.
+    measureClockOffset().then(result => {
+      if (!result.warning) return;
+      const bar = document.getElementById('clock-warning');
+      bar.textContent = '⏰ ' + result.warning;
+      bar.hidden = false;
+    });
     // תיוגים משותפים + real-time refresh — משמשים רק את ההערות הכלליות
     foreground.background(subscribeToQuickTags);
     // שמירת הערכה לא ממתינה לשרת (עובדת גם בלי קליטה); כשל מאוחר מגיע לכאן
@@ -1881,6 +1916,7 @@
       loadPrivacyState(), formationRepository.getActiveEvent()
     ]);
     if (activeFormationEvent) await loadStationTypes(activeFormationEvent);
+    foreground.background(subscribeToEventSettings);
     markLoad('event, station types and privacy loaded');
     // המנוי רק מגיב לשינוי אחרי הקריאה הראשונה, ולכן אינו מפספס דבר כשהוא נדחה
     foreground.background(subscribeToPrivacyState);
@@ -2013,6 +2049,14 @@
       }
       const snapshot = await getDocs(query(collection(db, 'races'), ...constraints));
       const races = snapshot.docs.map(item => ({ id:item.id, ...item.data() }));
+      // סבב שעבר את 30 הדקות ונשאר "רץ" (אף אחד לא פתח את התחנה מאז) נסגר עכשיו, ברקע —
+      // אחרת הוא נשאר "רץ" במסד ובדשבורד (בגיבוש 8.12: משולבת צוות 3 מ-06:33).
+      const expired = races.filter(race => race.status === 'running' && isSessionExpired(race));
+      if (expired.length && canControlSession()) {
+        foreground.background(async () => {
+          for (const race of expired) await finalizeExpiredSession(race).catch(() => false);
+        });
+      }
       return {
         runningStation: races.filter(race => isSessionEffectivelyRunning(race))
           .sort((left, right) => tsToMs(right.startedAt) - tsToMs(left.startedAt))[0]?.station || '',
@@ -2034,7 +2078,7 @@
     document.querySelectorAll('.session-control-only').forEach(button => { button.hidden = true; });
   }
 
-  function renderRaceSessionControls(nowMs = Date.now()) {
+  function renderRaceSessionControls(nowMs = serverNowMs()) {
     hideAllSessionControls();
     if (!canControlSession() || !currentRace || currentRace.id !== latestRace?.id) return;
 
@@ -2702,7 +2746,7 @@
       return;
     }
 
-    const nowMs = Date.now();
+    const nowMs = serverNowMs();
     const html = racesForContext.map(race => {
       const selected = race.id === currentRaceId;
       const running = isSessionEffectivelyRunning(race, nowMs);
@@ -2905,7 +2949,7 @@
     if (isGeneralStationRace(currentRace)) { renderGeneralStation(); return; }
     const compareButton = document.querySelector('button[onclick="openCompareChart()"]');
     if (compareButton) compareButton.hidden = false;
-    const nowMs = Date.now();
+    const nowMs = serverNowMs();
     applyRoleVisibility();
     renderRoundNavigation();
     const teamData = teamsCache[selectedTeam] || {};
@@ -3041,7 +3085,7 @@
   }
   function updateSessionTimerDisplay() {
     if (!currentRace) { setText('hdr-time', '00:00.00'); setText('sticky-time', '00:00.00'); return; }
-    const nowMs = Date.now();
+    const nowMs = serverNowMs();
     const elapsedMs = effectiveSessionElapsedMs(currentRace, nowMs);
     const elapsed = elapsedMs == null ? '00:00.00' : formatMMSS(elapsedMs);
     setText('hdr-time', elapsed);
@@ -3061,7 +3105,7 @@
     }
   }
 
-  function renderLiveRoundBanner(nowMs = Date.now()) {
+  function renderLiveRoundBanner(nowMs = serverNowMs()) {
     const banner = document.getElementById('live-round-banner');
     const show = canEvaluate() && supportsRoundTabs() && latestRace &&
       currentRaceId && currentRaceId !== latestRace.id;
@@ -3136,7 +3180,7 @@
 
   // ═════════ Session actions ═════════
   window.startSession = async () => {
-    const tappedAt = Date.now(); // רגע הלחיצה — זה הרגע שבו הסבב מתחיל (ראה session-policy)
+    const tappedAt = serverNowMs(); // רגע הלחיצה — זה הרגע שבו הסבב מתחיל (ראה session-policy)
     if (!canControlSession()) { showToast('רק מפק״צ או מנהל יכולים להתחיל סבב', 'error'); return; }
     if (controlActionInProgress) return;
     if (!selectedTeam || !selectedStation) { showToast('בחר צוות ותחנה', 'error'); return; }
@@ -3483,7 +3527,7 @@
   };
 
   window.endSession = async () => {
-    const tappedAt = Date.now(); // הלחיצה על "עצור", לפני חלון האישור
+    const tappedAt = serverNowMs(); // הלחיצה על "עצור", לפני חלון האישור
     if (!canControlSession()) { showToast('רק מפק״צ או מנהל יכולים לסיים סבב', 'error'); return; }
     if (controlActionInProgress) return;
     if (!latestRace || latestRace.status !== 'running') return;
@@ -3491,7 +3535,7 @@
       queueExpiredSessionFinalization(latestRace);
       return;
     }
-    if (!confirm('לסיים את הסבב הנוכחי?')) return;
+    if (!confirm(stopConfirmationText(latestRace))) return;
     if (navigator.onLine === false) {
       showToast('אין קליטה — לא ניתן לסיים סבב. נסה שוב כשתחזור קליטה.', 'error');
       return;
@@ -3659,7 +3703,7 @@
     racePending[pid] = Number(racePending[pid] || 0) + 1;
     pendingRepsByRace[currentRaceId] = racePending;
     const raceTimes = pendingRepTimesByRace[currentRaceId] || {};
-    (raceTimes[pid] = raceTimes[pid] || []).push(Date.now());
+    (raceTimes[pid] = raceTimes[pid] || []).push(serverNowMs());
     pendingRepTimesByRace[currentRaceId] = raceTimes;
     const el = document.querySelector(`.reps-btn[data-pid="${pid}"] .reps-count`);
     if (el) el.textContent = String(localReps[pid]);

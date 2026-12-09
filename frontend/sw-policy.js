@@ -7,7 +7,7 @@
     'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js'
   ];
   var CACHE_PREFIX = 'gibush-shell-';
-  var CACHE_VERSION = 'v6';
+  var CACHE_VERSION = 'v7';
   var CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
   // קבצי המעטפת שמוטמעים מראש בהתקנה. בדיקת יחידה מוודאת שהרשימה מכסה את כל
@@ -21,7 +21,7 @@
   ];
   var SHELL_MODULES = [
     'active-user-context', 'app-navigation-model', 'arrival-controller', 'arrival-order-model',
-    'arrival-repository', 'auth', 'candidate-roster-import', 'candidate-roster-repository', 'collapsible-cards',
+    'arrival-repository', 'auth', 'candidate-roster-import', 'clock-offset', 'candidate-roster-repository', 'collapsible-cards',
     'commander-dashboard', 'evaluation-model', 'event-map', 'event-map-model', 'evaluation-repository', 'event-roster-plan',
     'event-setup-model', 'event-setup-page', 'event-setup-repository', 'firebase-config',
     'firestore-cache', 'formation-alerts-model', 'formation-catalog', 'formation-catalog-repository', 'formation-operations-model',
