@@ -105,3 +105,21 @@ test('labels and server errors are explained in Hebrew', () => {
   assert.match(intakeErrorMessage({ code: 'unavailable' }), /חיבור/);
   assert.equal(intakeErrorMessage(new Error('הודעה')), 'הודעה');
 });
+
+test('renumber: digits only, no leading zeros, different from the current number and free in the event', async () => {
+  const { normalizeNewParticipantNumber, renumberProblem, moveBlockedMessage } = await import('../frontend/js/intake-model.js');
+  assert.equal(normalizeNewParticipantNumber(' 0250 '), '250');
+  assert.equal(normalizeNewParticipantNumber('12a'), '');
+  assert.equal(normalizeNewParticipantNumber('000'), '');
+  assert.equal(normalizeNewParticipantNumber('1234567890'), '');
+  const rows = [{ participantId: '5', fullName: 'דנה', team: '02' }, { participantId: '9', fullName: '0', team: '' }];
+  const row = { participantId: '7', team: '01' };
+  assert.equal(renumberProblem(rows, row, ''), 'הזן מספר מתגבש חדש.');
+  assert.match(renumberProblem(rows, row, '7a'), /ספרות בלבד/);
+  assert.match(renumberProblem(rows, row, '007'), /כבר המספר/);
+  assert.equal(renumberProblem(rows, row, '05'), 'מספר 5 כבר שייך למועמד (דנה) בצוות 2.');
+  assert.match(renumberProblem(rows, row, '9'), /כללי/);
+  assert.equal(renumberProblem(rows, row, '12'), '');
+  assert.match(moveBlockedMessage(['השתתף בסבב בצוות'], { action: 'renumber' }), /^לא ניתן לשנות את מספר המועמד/);
+  assert.match(moveBlockedMessage([]), /^לא ניתן להעביר את המועמד/);
+});

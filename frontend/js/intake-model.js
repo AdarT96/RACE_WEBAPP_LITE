@@ -186,7 +186,7 @@ export function rosterWithout(values, participantId) {
 // "יש למועמד נתונים": השתתף בסבב של הצוות הנוכחי שלו, מצבו שונה (נשירה/החזרה,
 // statusRevision > 0), או שקיימת עליו המלצת נשירה. מועמד כללי אינו משתתף
 // בסבבים ולכן אין לו נתונים. מחזיר רשימת סיבות בעברית; ריקה = מותר להעביר.
-export function candidateDataReasons({ candidate, races = [], hasRecommendation = false } = {}) {
+export function candidateDataReasons({ candidate, races = [], hasRecommendation = false, hasGeneralScores = false } = {}) {
   const team = normalizeIntakeTeam(candidate?.team);
   if (!candidate || !team) return [];
   const participantId = normalizeParticipantId(candidate.participantId);
@@ -198,13 +198,44 @@ export function candidateDataReasons({ candidate, races = [], hasRecommendation 
   const record = normalizeCandidateRecord(candidate);
   if (record.statusRevision > 0 || record.status !== CANDIDATE_STATUSES.ACTIVE) reasons.push('מצב המועמד שונה (נשירה או החזרה)');
   if (hasRecommendation) reasons.push('קיימת עליו המלצת נשירה');
+  if (hasGeneralScores) reasons.push('קיבל ציון בתחנה כללית');
   return reasons;
 }
 
-export function moveBlockedMessage(reasons = []) {
+export function moveBlockedMessage(reasons = [], { action = 'move' } = {}) {
   const list = (Array.isArray(reasons) ? reasons : []).filter(Boolean);
-  return `לא ניתן להעביר את המועמד כי כבר יש לו נתונים${list.length ? ` (${list.join('; ')})` : ''}. ` +
-    'אם צריך להעביר אותו בכל זאת, פנה למנהל המערכת.';
+  const verb = action === 'renumber' ? 'לשנות את מספר המועמד' : 'להעביר את המועמד';
+  const again = action === 'renumber' ? 'לשנות אותו' : 'להעביר אותו';
+  return `לא ניתן ${verb} כי כבר יש לו נתונים${list.length ? ` (${list.join('; ')})` : ''}. ` +
+    `אם צריך ${again} בכל זאת, פנה למנהל המערכת.`;
+}
+
+// שינוי מספר מתגבש (למשל טעות בקובץ ה-Excel). המספר החדש מנורמל (ספרות בלבד,
+// בלי אפסים מובילים) כדי ש-"07" ו-"7" לא יהיו שני מועמדים.
+export const MAX_PARTICIPANT_NUMBER = 999999999;
+export function normalizeNewParticipantNumber(value) {
+  const raw = String(value ?? '').trim();
+  if (!/^\d+$/.test(raw)) return '';
+  const id = raw.replace(/^0+/, '');
+  return id && Number(id) <= MAX_PARTICIPANT_NUMBER ? id : '';
+}
+
+// בדיקה מקדימה מול הרשימה המוצגת: מספר תקין, שונה מהנוכחי ופנוי בכל האירוע
+// (כל הצוותים והכלליים). הטרנזקציה בודקת שוב מול השרת, כולל רישום המספרים.
+// מחזיר הודעת שגיאה או ''.
+export function renumberProblem(rows, row, value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return 'הזן מספר מתגבש חדש.';
+  if (!/^\d+$/.test(raw)) return 'מספר מתגבש חייב להכיל ספרות בלבד.';
+  const id = normalizeNewParticipantNumber(raw);
+  if (!id) return 'מספר מתגבש אינו תקין.';
+  if (id === normalizeParticipantId(row?.participantId)) return 'זה כבר המספר של המועמד.';
+  const owner = (Array.isArray(rows) ? rows : []).find(item => normalizeParticipantId(item.participantId) === id);
+  if (owner) {
+    const name = owner.fullName && owner.fullName !== '0' ? ` (${owner.fullName})` : '';
+    return `מספר ${id} כבר שייך למועמד${name} ב${intakeTeamLabel(owner.team)}.`;
+  }
+  return '';
 }
 
 // הודעת שגיאה ברורה לשגיאות Firestore נפוצות. כתיבה שנכשלה לא נשמרה.

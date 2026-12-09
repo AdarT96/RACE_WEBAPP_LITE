@@ -27,6 +27,9 @@
 .candidate-row label { display:block; min-width:0; }
 .candidate-row label > span { display:none; }
 .candidate-row .form-input, .candidate-row .form-select { min-width:0; }
+.candidate-number-cell { display:flex; gap:4px; align-items:center; }
+.candidate-number-cell .form-input { flex:1; }
+.candidate-number-cell .btn { padding:6px 8px; flex:none; }
 .setup-import-panel { border:1px dashed var(--border); padding:12px; border-radius:10px; }
 .setup-import-panel summary { cursor:pointer; font-weight:700; }
 .setup-import-panel[open] { display:grid; gap:10px; }
