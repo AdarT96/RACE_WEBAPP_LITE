@@ -154,7 +154,38 @@ test('doGet declares ensure_files and a bumped version', () => {
   assert.ok(info.features.includes('ensure_files'));
   assert.ok(info.features.includes('sync_batch'));
   assert.ok(info.features.includes('formation_catalog_v1'));
-  assert.match(info.version, /formation-catalog-v1/);
+  assert.ok(info.features.includes('summary_sheet_v1'));
+  assert.match(info.version, /summary-sheet-v1/);
+});
+
+// ───────────── "סדין כולל": קובץ אחד לאירוע, נבנה מחדש בכל שליחה ─────────────
+test('write_summary_sheet creates one file per event, then rewrites it in place', () => {
+  const env = newEnv();
+  const sheet = (rows) => ({
+    header1: ['צוות', 'חיילת', 'סטטוס אם פרשה לסמן V', 'דמקה', '', ''],
+    header2: ['', '', '', 'מעריך 1', 'אסרטיביות', 'ניתוח מידע ושיקול דעת'],
+    rows, merges: [{ column: 3, span: 3 }]
+  });
+  const first = env.call({ type: 'write_summary_sheet', eventId: 'ev1', eventName: 'גיבוש בנות', sheet: sheet([[1, 101, '', 'דנה', 5, 6], [1, 102, 'V', 'דנה', '', '']]) });
+  assert.equal(first.success, true, first.message);
+  assert.equal(first.created, true);
+  const ss = env.findSpreadsheetByName('סדין כולל');
+  const tab = ss.getSheetByName('סדין כולל');
+  assert.deepEqual(tab.getRange(1, 1, 4, 6).getValues(), [
+    ['צוות', 'חיילת', 'סטטוס אם פרשה לסמן V', 'דמקה', '', ''],
+    ['', '', '', 'מעריך 1', 'אסרטיביות', 'ניתוח מידע ושיקול דעת'],
+    [1, 101, '', 'דנה', 5, 6], [1, 102, 'V', 'דנה', '', '']
+  ]);
+  assert.deepEqual(tab._merges, [[1, 4, 1, 3]]);
+  assert.equal(tab._frozen, 2);
+  // שליחה שנייה: אותו קובץ, התוכן הישן נמחק (שורה שנעלמה לא נשארת)
+  const second = env.call({ type: 'write_summary_sheet', eventId: 'ev1', eventName: 'גיבוש בנות', sheet: sheet([[1, 101, '', 'דנה', 7, 6]]) });
+  assert.equal(second.created, false);
+  assert.equal(second.fileId, first.fileId);
+  assert.deepEqual(tab.getRange(3, 1, 2, 6).getValues(), [[1, 101, '', 'דנה', 7, 6], ['', '', '', '', '', '']]);
+  // טבלה לא תקינה לא נכתבת
+  const bad = env.call({ type: 'write_summary_sheet', eventId: 'ev1', sheet: { header1: ['a', 'b', 'c'], header2: ['', ''], rows: [] } });
+  assert.equal(bad.success, false);
 });
 
 // ───────────── counter stations: duration of each repetition ─────────────

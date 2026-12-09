@@ -7,7 +7,7 @@
     'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js'
   ];
   var CACHE_PREFIX = 'gibush-shell-';
-  var CACHE_VERSION = 'v11';
+  var CACHE_VERSION = 'v12';
   var CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
   // קבצי המעטפת שמוטמעים מראש בהתקנה. בדיקת יחידה מוודאת שהרשימה מכסה את כל
@@ -29,8 +29,9 @@
     'issue-report', 'load-priority', 'load-watchdog', 'map-page', 'message-center', 'messages-model', 'messages-repository',
     'private-notes-repository', 'roles', 'round-navigation-model', 'schedule-excel-adapter',
     'schedule-model', 'schedule-page', 'schedule-publication-model', 'schedule-repository',
-    'session-policy', 'staff-assignment', 'station-intensity', 'station-operational-dialog',
-    'station-operational-status', 'station-types', 'toast'
+    'session-policy', 'sheet-history', 'staff-assignment', 'station-intensity', 'station-operational-dialog',
+    'station-operational-status', 'station-types', 'summary-evaluation-repository', 'summary-evaluation-ui',
+    'summary-sheet-model', 'toast'
   ].map(function (name) { return 'js/' + name + '.js'; });
 
   // החלטה לכל בקשה: 'same-origin' | 'sdk' | 'skip'. skip = ה-SW לא נוגע בבקשה

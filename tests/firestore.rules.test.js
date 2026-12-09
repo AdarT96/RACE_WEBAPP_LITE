@@ -19,6 +19,7 @@ import { createArrivalRepository } from './helpers/arrival-repository.js';
 import { createMessagesRepository } from './helpers/messages-repository.js';
 import { createEvaluationRepository } from './helpers/evaluation-repository.js';
 import { createIntakeRepository, IntakeMoveBlockedError } from './helpers/intake-repository.js';
+import { createSummaryEvaluationRepository } from './helpers/summary-evaluation-repository.js';
 import { candidateRowsFromMatrix, buildCandidateRosterImport } from '../frontend/js/candidate-roster-import.js';
 import { generalStationRaceId } from '../frontend/js/evaluation-model.js';
 
@@ -2339,6 +2340,40 @@ test('event map: only the admin prepares a draft event map; the commander delete
   await assertSucceeds(setDoc(mapRef(userDb('admin1')), mapPayload('admin1')));
   await assertFails(deleteDoc(mapRef(userDb('evaluator1'))));
   await assertSucceeds(deleteDoc(mapRef(userDb('formation1'))));
+});
+
+// ---- הערכה מסכמת (events/{eventId}/summaryEvaluations) ----
+test('summary evaluation: evaluator and team operator each keep their own; only admin reads all', async () => {
+  const summaryRef = (db, id) => doc(db, 'events', 'event-1', 'summaryEvaluations', id);
+  const evaluator = createSummaryEvaluationRepository(userDb('evaluator1'), { uid: 'evaluator1', name: 'מעריך 1', role: 'evaluator' });
+  const operator = createSummaryEvaluationRepository(userDb('operator1'), { uid: 'operator1', name: 'מפקצ 1', role: 'operator' });
+  await assertSucceeds(getDoc(summaryRef(userDb('evaluator1'), '01_evaluator1')), 'reading a missing own document');
+  await evaluator.save('event-1', '01', '100', { fit: 6, note: 'מתאימה' });
+  await evaluator.save('event-1', '01', '101', { fit: 3 });
+  await operator.save('event-1', '01', '100', { fit: 5 });
+  const own = (await getDoc(summaryRef(userDb('evaluator1'), '01_evaluator1'))).data();
+  assert.equal(own.entries['100'].fit, 6);
+  assert.equal(own.entries['101'].fit, 3);
+  assert.equal(own.role, 'evaluator');
+
+  // privacy: another evaluator, the operator, the commander and another team never read it
+  await assertFails(getDoc(summaryRef(userDb('evaluator2'), '01_evaluator1')));
+  await assertFails(getDoc(summaryRef(userDb('operator1'), '01_evaluator1')));
+  await assertFails(getDoc(summaryRef(userDb('formation1'), '01_evaluator1')));
+  await assertFails(getDocs(collection(userDb('evaluator1'), 'events', 'event-1', 'summaryEvaluations')));
+  const all = await createSummaryEvaluationRepository(userDb('admin1'), { uid: 'admin1', role: 'admin' }).listAll('event-1');
+  assert.deepEqual(all.map(item => item.id).sort(), ['01_evaluator1', '01_operator1']);
+
+  // writes: only own id, own team, own role; nobody writes for another team or impersonates a role
+  const payload = (uid, team, role) => ({
+    evaluatorUid: uid, evaluatorName: 'x', role, team, entries: { '100': { fit: 4 } }, schemaVersion: 1, updatedAt: serverTimestamp()
+  });
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '01_evaluator2'), payload('evaluator2', '01', 'evaluator')));
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '02_evaluator1'), payload('evaluator1', '02', 'evaluator')));
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '01_evaluator1'), payload('evaluator1', '01', 'operator')));
+  await assertFails(setDoc(summaryRef(userDb('formation1'), '01_formation1'), payload('formation1', '01', 'evaluator')));
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '01_evaluator1'), { ...payload('evaluator1', '01', 'evaluator'), extra: 1 }));
+  await assertFails(deleteDoc(summaryRef(userDb('evaluator1'), '01_evaluator1')));
 });
 
 // ---- הערכת תחנה כללית (events/{eventId}/stationEvaluations) ----

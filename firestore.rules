@@ -1071,6 +1071,32 @@ service cloud.firestore {
         allow delete: if purgeableEvent(eventId);
       }
 
+      // Summary evaluation (fit for the role, 1-7; boys also integrity): one
+      // document per evaluator or team operator, {team}_{uid}. Like station
+      // evaluations, everyone reads and writes only their own; admin reads all.
+      match /summaryEvaluations/{summaryId} {
+        function ownSummaryId() {
+          return signedIn() && summaryId.matches('^[0-9]{2}_' + request.auth.uid + '$');
+        }
+
+        function validSummary() {
+          let data = request.resource.data;
+          return data.keys().hasAll(['evaluatorUid', 'evaluatorName', 'role', 'team', 'entries', 'schemaVersion', 'updatedAt']) &&
+            data.keys().hasOnly(['evaluatorUid', 'evaluatorName', 'role', 'team', 'entries', 'schemaVersion', 'updatedAt']) &&
+            data.evaluatorUid == request.auth.uid &&
+            data.team is string && summaryId == data.team + '_' + request.auth.uid &&
+            data.role in ['evaluator', 'operator'] && isApprovedRole(data.role) &&
+            data.evaluatorName is string && data.evaluatorName.size() <= 120 &&
+            data.entries is map && data.entries.size() <= 40 &&
+            data.schemaVersion == 1 && data.updatedAt == request.time;
+        }
+
+        allow read: if isAdmin() || ownSummaryId();
+        allow create, update: if isActiveEvent(eventId) && ownSummaryId() &&
+          isOwnTeam(summaryId.split('_')[0]) && validSummary();
+        allow delete: if purgeableEvent(eventId);
+      }
+
       // הערכת תחנה "כללית" (בלי סבבים): מסמך אחד לכל מעריך בכל תחנה של הצוות שלו,
       // {team}_{station}_{uid}. אותו מבנה כמו evaluatorAssessments + team/station.
       // פרטי לחלוטין: רק המעריך עצמו (והמנהל, לסנכרון) קוראים.
