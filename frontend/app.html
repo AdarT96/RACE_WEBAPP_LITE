@@ -996,10 +996,6 @@
             title="מסנכרן את כל האירוע: כל הצוותים, כל התחנות וכל המעריכים">
       🗂 סנכרן הכל
     </button>
-    <button class="btn btn-info admin-only" onclick="doWriteSummarySheet()" style="padding:12px 20px"
-            title="בונה מחדש את הקובץ &quot;סדין כולל&quot;: כל הציונים של כל המעריכים בכל התחנות וההערכות המסכמות">
-      📊 עדכן סדין כולל
-    </button>
   </div>
   <div id="sync-all-result" class="sync-all-result" role="status" hidden></div>
 
@@ -4871,27 +4867,6 @@
     });
     return { url: data.url, created: Boolean(data.created), stats: sheet.stats, warnings: data.warnings || [] };
   }
-
-  window.doWriteSummarySheet = async () => {
-    if (!isAdmin()) { showToast('זמין למנהל בלבד', 'error'); return; }
-    if (sheetsSyncInProgress) { showToast('סנכרון פועל, אנא המתן', 'info'); return; }
-    if (!activeFormationEvent) { showToast('אין אירוע פעיל', 'error'); return; }
-    sheetsSyncInProgress = true;
-    const btn = document.querySelector('button[onclick="doWriteSummarySheet()"]');
-    const origHtml = btn ? btn.innerHTML : null;
-    if (btn) { btn.disabled = true; btn.innerHTML = '⏳ בונה סדין כולל…'; }
-    try {
-      const result = await writeSummarySheet();
-      const { stats } = result;
-      reportSyncAllResult(`✓ "סדין כולל" ${result.created ? 'נוצר' : 'עודכן'} — ${stats.candidates} מתגבשים · ${stats.stations} תחנות · ${stats.scores} ציונים` +
-        (result.warnings.length ? ` (${result.warnings.join(' · ')})` : ''), 'success', { url: result.url, label: 'פתח את הקובץ' });
-    } catch (e) {
-      reportSyncAllResult('"סדין כולל" לא עודכן: ' + errorText(e), 'error');
-    } finally {
-      sheetsSyncInProgress = false;
-      if (btn) { btn.disabled = false; if (origHtml) btn.innerHTML = origHtml; }
-    }
-  };
 
   // ═════════ General notes ═════════
   const gnState = { team: null, participantId: null, notes: [], unsub: null };
