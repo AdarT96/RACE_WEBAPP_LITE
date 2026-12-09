@@ -156,14 +156,16 @@ export function assessmentEntryFor({ assessment, race, participantId, evaluatorU
   return mergeAssessmentEntries(legacyEntry, privateEntry);
 }
 
-// תחנה "כללית": אין סבבים — המעריך מעריך מתי שהוא רוצה. ההערכה נשמרת במסמך
-// של התחנה (events/{eventId}/stationEvaluations/{team}_{station}_{uid}), ובקוד
-// היא מופיעה כ"סבב 0" מדומה, כך שהמסך, דשבורד המועמד והסנכרון עובדים כרגיל.
+// תחנה בלי סבבים ("כללית", או תחנת ספירה עם rounds: false): אין סבבים — המעריך
+// מעריך וסופר מתי שהוא רוצה. ההערכה נשמרת במסמך של התחנה
+// (events/{eventId}/stationEvaluations/{team}_{station}_{uid}), ובקוד היא מופיעה
+// כ"סבב 0" מדומה, כך שהמסך, דשבורד המועמד והסנכרון עובדים כרגיל.
 export const GENERAL_MEASURE = 'general';
 const GENERAL_RACE_PREFIX = 'general~';
 
 export function isGeneralStationType(stationType) {
-  return stationType?.measure === GENERAL_MEASURE;
+  return stationType?.measure === GENERAL_MEASURE ||
+    (stationType?.measure === 'reps' && stationType?.rounds === false);
 }
 
 export function generalStationRaceId(eventId, team, station) {
@@ -325,10 +327,14 @@ export function buildCandidateSummary({
     const station = stationAssessmentEntry({
       races: stationRaces, assessmentsByRace, participantId: candidateId, evaluatorUid
     });
+    const roundlessStation = isGeneralStationType(stationType);
     const rounds = sortedRounds(stationRaces).flatMap(race => {
+      const isVirtual = isGeneralStationRace(race);
+      if (!roundlessStation && isVirtual) return [];
       const measurement = stationAssessmentEntry({
         races: stationRaces, assessmentsByRace, race, participantId: candidateId, evaluatorUid
       }).measurement;
+      if (roundlessStation && !isVirtual && measurement == null) return [];
       const arrival = arrivalsByRace.get?.(race.id) || arrivalsByRace[race.id] || null;
       const order = Array.isArray(arrival?.order) ? arrival.order.map(String) : [];
       const placeIndex = order.indexOf(candidateId);

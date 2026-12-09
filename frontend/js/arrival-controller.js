@@ -1,4 +1,5 @@
 import { arrivalRevision as revisionOf } from './arrival-order-model.js';
+import { serverNowMs } from './session-policy.js';
 
 // One small queue per evaluator/round. Persistence across reloads and missing
 // reception is the repository's (Firestore's local queue); commands carry the
@@ -91,14 +92,14 @@ export function createArrivalController({ raceId, repository, initial, onChange 
       if (!state().canMark) return false;
       if (!confirmed.participantIds.includes(pid)) throw new Error('המועמד אינו ברשימת הסבב');
       if (confirmed.order.includes(pid) || queue.some(command => command.pid === pid)) return true;
-      queue.push({ type:'append', pid, at:Date.now() });
+      queue.push({ type:'append', pid, at:serverNowMs() });
       connect(); notify(); pump(); return true;
     },
     reorder(order, expectedRevision) {
       return edit({ type:'reorder', order:[...order], expectedRevision });
     },
     place(participantId, targetIndex, expectedRevision) {
-      return edit({ type:'place', pid:String(participantId), targetIndex, expectedRevision, at:Date.now() });
+      return edit({ type:'place', pid:String(participantId), targetIndex, expectedRevision, at:serverNowMs() });
     },
     retry() {
       if (disposed || writing) return;

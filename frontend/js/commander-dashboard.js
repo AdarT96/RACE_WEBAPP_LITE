@@ -3,8 +3,9 @@ import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/fi
 import {
   collection, doc, getDoc, onSnapshot, query, where
 } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js';
-import { isSessionEffectivelyRunning } from './session-policy.js';
-import { EVALUATION_SCHEMA_VERSION } from './evaluation-model.js';
+import { isSessionEffectivelyRunning, serverNowMs } from './session-policy.js';
+import { measureClockOffset } from './clock-offset.js';
+import { EVALUATION_SCHEMA_VERSION, isGeneralStationType } from './evaluation-model.js';
 import {
   CANDIDATE_STATUSES, DROPOUT_REASONS, buildFormationDashboardSnapshot,
   clearanceStatusLabel, dropoutReasonLabel, searchFormationCandidates
@@ -223,7 +224,7 @@ function stationLabelHtml(teamRow) {
 // צוות שעבר תחנה מסומן "תחנה חדשה" לכמה דקות, כדי שהמעבר מסבב 4 לסבב 1 יהיה ברור.
 const STATION_NEW_MS = 3 * 60 * 1000;
 const teamStations = new Map();
-function stationChangedRecently(teamRow, nowMs = Date.now()) {
+function stationChangedRecently(teamRow, nowMs = serverNowMs()) {
   const seen = teamStations.get(teamRow.team);
   if (!seen || seen.station !== teamRow.station) {
     teamStations.set(teamRow.team, { station: teamRow.station, changedAt: seen?.station ? nowMs : 0 });
@@ -231,10 +232,11 @@ function stationChangedRecently(teamRow, nowMs = Date.now()) {
   return nowMs - teamStations.get(teamRow.team).changedAt < STATION_NEW_MS;
 }
 
-// תחנה כללית אין בה סבבים — "טרם התחילה" היה מטעה
+// תחנה בלי סבבים ("כללית" או ספירה עם rounds: false) — "טרם התחילה" היה מטעה
 function teamStatusLabel(teamRow) {
-  if (teamRow.station && stationTypeOf(teamRow)?.measure === 'general' && teamRow.raceStatus === 'not_started') {
-    return 'כללית · בלי סבבים';
+  const st = teamRow.station ? stationTypeOf(teamRow) : null;
+  if (st && isGeneralStationType(st) && teamRow.raceStatus === 'not_started') {
+    return st.measure === 'reps' ? 'ספירה · בלי סבבים' : 'כללית · בלי סבבים';
   }
   return stationOperationalStatusLabel(teamRow.raceStatus);
 }
@@ -297,7 +299,7 @@ window.openTeamStationDetails = teamValue => {
   if (!team?.station) return;
   document.getElementById('station-operational-dialog')?.show({
     team: team.team, stationId: team.station, stationName: stationName(team),
-    races, nowMs: Date.now()
+    races, nowMs: serverNowMs()
   });
 };
 
@@ -419,7 +421,7 @@ window.renderDashboard = () => {
   if (eventData?.status !== 'active' || stationCatalogEventId !== eventId) return;
   const snapshot = buildFormationDashboardSnapshot({
     event: eventData, teams, candidates, recommendations, races,
-    nowMs: Date.now(), isRaceRunning: isSessionEffectivelyRunning
+    nowMs: serverNowMs(), isRaceRunning: isSessionEffectivelyRunning
   });
   latestDashboardSnapshot = snapshot;
   document.getElementById('blocking-message').hidden = true;
@@ -439,7 +441,7 @@ window.renderDashboard = () => {
   renderRecommendations(snapshot);
   renderReasonBars(snapshot);
   renderCandidateDetails();
-  document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: Date.now() });
+  document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: serverNowMs() });
   effectiveRaceSignature = snapshot.teams.map(team => `${team.team}:${team.raceStatus}:${team.currentRace?.id || ''}`).join('|');
 };
 
@@ -573,6 +575,8 @@ onAuthStateChanged(auth, async user => {
     return;
   }
   markLoad('auth ready');
+  // שעון הטלפון מול השרת — "סבב רץ / הסתיים" בדשבורד לפי הזמן המתוקן (ברקע, לא מעכב טעינה)
+  measureClockOffset().then(() => renderDashboard?.());
   try {
     // מצביע האירוע נקרא במקביל לפרופיל; ה-catch רק מסמן את ההבטחה כמטופלת
     const pointerRead = getDocPatiently(doc(db, 'settings', 'activeEvent'));
@@ -624,12 +628,12 @@ onAuthStateChanged(auth, async user => {
       if (!eventData) return;
       const snapshot = buildFormationDashboardSnapshot({
         event: eventData, teams, candidates, recommendations, races,
-        nowMs: Date.now(), isRaceRunning: isSessionEffectivelyRunning
+        nowMs: serverNowMs(), isRaceRunning: isSessionEffectivelyRunning
       });
       const signature = snapshot.teams
         .map(team => `${team.team}:${team.raceStatus}:${team.currentRace?.id || ''}`).join('|');
       if (signature !== effectiveRaceSignature) renderDashboard();
-      document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: Date.now() });
+      document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: serverNowMs() });
     }, 1000);
   } catch (error) {
     showBlocking('הכניסה לדשבורד נכשלה: ' + error.message);

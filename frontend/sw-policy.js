@@ -21,7 +21,7 @@
   ];
   var SHELL_MODULES = [
     'active-user-context', 'app-navigation-model', 'arrival-controller', 'arrival-order-model',
-    'arrival-repository', 'auth', 'candidate-roster-import', 'candidate-roster-repository', 'collapsible-cards',
+    'arrival-repository', 'auth', 'candidate-roster-import', 'clock-offset', 'candidate-roster-repository', 'collapsible-cards',
     'commander-dashboard', 'evaluation-model', 'event-map', 'event-map-model', 'evaluation-repository', 'event-roster-plan',
     'event-setup-model', 'event-setup-page', 'event-setup-repository', 'firebase-config',
     'firestore-cache', 'formation-alerts-model', 'formation-catalog', 'formation-catalog-repository', 'formation-operations-model',

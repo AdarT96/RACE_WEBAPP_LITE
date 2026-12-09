@@ -123,15 +123,17 @@ test('arrival rerenders do not rebuild or scroll tabs; new rounds render without
     document:{getElementById:id=>nodes[id] ||= {style:{}}},
     requestAnimationFrame:fn=>fn(), escHtml,
     supportsRoundTabs:()=>true, canEvaluate:()=>true,isOperator:()=>false,
-    isSessionEffectivelyRunning:()=>false,isSessionExpired:()=>false,
+    isSessionEffectivelyRunning:()=>false,isSessionExpired:()=>false,serverNowMs:()=>Date.now(),
     effectiveSessionElapsedMs:()=>null,formatMMSS:()=>'',
+    realRacesForContext:()=>context.racesForContext.filter(race=>!String(race?.id||'').startsWith('general~')),
     roundNavigationSignature:'',roundNavigationSelectedId:null,
-    currentRaceId:'r1',racesForContext:[{id:'r1',round:1}]
+    currentRaceId:'r1',racesForContext:[{id:'general~ev1~01~04',round:0},{id:'r1',round:1}]
   });
   vm.runInContext(extract('  function renderRoundNavigation()', '  // ═════════ Rendering'),context);
   context.renderRoundNavigation();
   context.renderRoundNavigation();
   assert.equal(builds,1); assert.equal(scrolls,1);
+  assert.doesNotMatch(html,/general~ev1~01~04/);
   context.racesForContext.push({id:'r2',round:2});
   context.renderRoundNavigation();
   assert.equal(builds,2); assert.equal(scrolls,1);
@@ -146,7 +148,7 @@ test('newer-round banner remains available after that round stops', () => {
   const context=vm.createContext({
     document:{getElementById:id=>nodes[id] ||= {style:{}}},
     setText:(id,value)=>nodes[id]=value,
-    canEvaluate:()=>true,supportsRoundTabs:()=>true,isSessionEffectivelyRunning:()=>false,
+    canEvaluate:()=>true,supportsRoundTabs:()=>true,isSessionEffectivelyRunning:()=>false,serverNowMs:()=>Date.now(),
     currentRaceId:'r1',currentRace:{id:'r1',round:1},latestRace:{id:'r2',round:2}
   });
   vm.runInContext(extract('  function renderLiveRoundBanner(', '  function queueExpiredSessionFinalization('),context);
