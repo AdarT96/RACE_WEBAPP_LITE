@@ -8,6 +8,8 @@
 //     ואז רישום המספר + המונה + המועמד (+ רשימת הצוות) יחד.
 //   • תיקון פרטים: לפי profileRevision שנצפה, כדי לא לדרוס עריכה מקבילה.
 //   • העברה: כללי↔צוות וצוות↔צוות, אטומית, רק כשאין למועמד נתונים.
+//   • שינוי מספר (טעות בקובץ): אותו מקום ואותם פרטים, מספר חדש ופנוי בכל
+//     האירוע; המספר הישן משתחרר. אטומי, רק כשאין למועמד נתונים.
 // חוקי Firestore אוכפים את אותו רישום מספרים, כך שגם לקוח שגוי לא יקבל
 // מספר כפול דרך הקליטה.
 
@@ -22,7 +24,8 @@ import {
 import {
   INTAKE_EVENT_STATUSES, MAX_TEAM_CANDIDATES, NUMBER_PROBE_LIMIT, NUMBER_REGISTRY_SCHEMA_VERSION,
   UNASSIGNED_RECORD_SCHEMA_VERSION, candidateDataReasons, firstNumberToTry, intakeTeamLabel,
-  maxParticipantNumber, normalizeIntakeTeam, prepareIntakeProfile, profileFields, rosterWith, rosterWithout
+  maxParticipantNumber, normalizeIntakeTeam, normalizeNewParticipantNumber, prepareIntakeProfile, profileFields,
+  rosterWith, rosterWithout
 } from './intake-model.js';
 import { ROLES, canManageIntake } from './roles.js';
 
@@ -73,6 +76,8 @@ export function createIntakeRepository(db, user) {
   }
   const uid = String(user.uid);
   const canReadRecommendations = [ROLES.ADMIN, ROLES.FORMATION_COMMANDER].includes(user.role);
+  // ציוני תחנות כלליות (בלי סבבים) גלויים למנהל בלבד.
+  const canReadGeneralScores = user.role === ROLES.ADMIN;
 
   const eventRef = eventId => doc(db, 'events', String(eventId));
   const teamRef = (eventId, team) => doc(db, 'events', String(eventId), 'teams', padTeam(team));
@@ -162,7 +167,7 @@ export function createIntakeRepository(db, user) {
     const team = normalizeIntakeTeam(candidate?.team);
     if (!team) return [];
     const participantId = normalizeParticipantId(candidate.participantId);
-    const [races, recommendation, record] = await Promise.all([
+    const [races, recommendation, record, generalScores] = await Promise.all([
       eventStatus === 'active'
         ? readDocs(query(collection(db, 'races'), where('eventId', '==', String(eventId)),
           where('team', '==', team), where('evaluationSchemaVersion', '==', RACE_SCHEMA_VERSION))).then(rowsOf)
@@ -172,9 +177,16 @@ export function createIntakeRepository(db, user) {
           .then(snapshot => snapshot.exists())
         : Promise.resolve(false),
       readDoc(candidateRef(eventId, team, participantId))
-        .then(snapshot => (snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null))
+        .then(snapshot => (snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null)),
+      eventStatus === 'active' && canReadGeneralScores
+        ? readDocs(collection(db, 'events', String(eventId), 'stationEvaluations')).then(rowsOf)
+          .then(rows => rows.some(row => padTeam(row.team) === team &&
+            Object.prototype.hasOwnProperty.call(row.entries || {}, participantId)))
+        : Promise.resolve(false)
     ]);
-    return candidateDataReasons({ candidate: record || candidate, races, hasRecommendation: recommendation });
+    return candidateDataReasons({
+      candidate: record || candidate, races, hasRecommendation: recommendation, hasGeneralScores: generalScores
+    });
   }
 
   return {
@@ -372,6 +384,73 @@ export function createIntakeRepository(db, user) {
         }
       }));
       return { participantId: id, from: source, to: target };
+    },
+
+    // שינוי מספר מתגבש באותו מקום (צוות או כללי): רשומה חדשה במספר החדש עם אותם
+    // פרטים, מחיקת הישנה, החלפת המספר ברשימת הצוות (נשמרת ממוינת לפי מספר),
+    // רישום המספר החדש ושחרור הישן — באותה טרנזקציה. המספר החדש נבדק מול
+    // הרישום, הכלליים וכל הצוותים (גם מספרים מייבוא שלא נרשמו). מותר רק כשאין
+    // למועמד נתונים, כמו העברה.
+    async renumberCandidate(eventId, { participantId, team, newParticipantId }, { eventStatus = '' } = {}) {
+      const id = normalizeParticipantId(participantId);
+      const place = normalizeIntakeTeam(team);
+      const next = normalizeNewParticipantNumber(newParticipantId);
+      if (!/^\d+$/.test(id) || id === '0') throw new Error('מספר מועמד אינו תקין.');
+      if (!next) throw new Error('מספר מתגבש חדש אינו תקין.');
+      if (next === id) throw new Error('זה כבר המספר של המועמד.');
+      if (place) {
+        const reasons = await dataReasons(eventId, { team: place, participantId: id }, { eventStatus });
+        if (reasons.length) throw new IntakeMoveBlockedError(reasons);
+      }
+      const teamsSnapshot = await readDocs(collection(db, 'events', String(eventId), 'teams'));
+      const teamIds = teamsSnapshot.docs.map(item => padTeam(item.id)).filter(Boolean);
+      await explainConcurrentDenial(recordRef(eventId, place, id), null, () => runTransaction(db, async transaction => {
+        const [eventSnapshot, sourceSnapshot, oldNumber, placeTeam, newNumber, newUnassigned, ...newInTeams] = await Promise.all([
+          transaction.get(eventRef(eventId)),
+          transaction.get(recordRef(eventId, place, id)),
+          transaction.get(numberRef(eventId, id)),
+          place ? transaction.get(teamRef(eventId, place)) : Promise.resolve(null),
+          transaction.get(numberRef(eventId, next)),
+          transaction.get(unassignedRef(eventId, next)),
+          ...teamIds.map(teamId => transaction.get(candidateRef(eventId, teamId, next)))
+        ]);
+        assertOpen(eventSnapshot);
+        if (!sourceSnapshot.exists()) throw new Error('המועמד הועבר, נמחק או שמספרו שונה במכשיר אחר. רענן ונסה שוב.');
+        if (place) {
+          const reasons = candidateDataReasons({ candidate: { id: sourceSnapshot.id, ...sourceSnapshot.data() } });
+          if (reasons.length) throw new IntakeMoveBlockedError(reasons);
+        }
+        if (oldNumber.exists() && normalizeIntakeTeam(oldNumber.data().team) !== place) {
+          throw new Error('רישום המספר אינו תואם למיקום המועמד. רענן ונסה שוב.');
+        }
+        const holder = newInTeams.findIndex(snapshot => snapshot.exists());
+        if (holder >= 0) throw new Error(`מספר ${next} כבר שייך למועמד ב${intakeTeamLabel(teamIds[holder])}.`);
+        if (newUnassigned.exists()) throw new Error(`מספר ${next} כבר שייך למועמד כללי (ללא צוות).`);
+        if (newNumber.exists()) throw new Error(`מספר ${next} כבר תפוס באירוע (ייתכן שנקלט הרגע במכשיר אחר).`);
+        if (place && (!placeTeam?.exists() || placeTeam.data().active === false)) {
+          throw new Error(`${intakeTeamLabel(place)} אינו קיים באירוע.`);
+        }
+        const ids = place ? (placeTeam.data().participantIds || []).map(normalizeParticipantId) : [];
+        if (place && !ids.includes(id) && ids.length >= MAX_TEAM_CANDIDATES) {
+          throw new Error(`ב${intakeTeamLabel(place)} כבר ${MAX_TEAM_CANDIDATES} מועמדים.`);
+        }
+        const profile = normalizeCandidateProfile(sourceSnapshot.data(), { participantId: id });
+        const stamp = serverTimestamp();
+        transaction.set(numberRef(eventId, next), {
+          participantId: next, team: place, source: 'renumber', claimedAt: stamp, claimedBy: uid,
+          updatedAt: stamp, updatedBy: uid, schemaVersion: NUMBER_REGISTRY_SCHEMA_VERSION
+        });
+        transaction.set(recordRef(eventId, place, next), place
+          ? candidateDocument(place, next, profile, stamp) : unassignedDocument(next, profile, stamp));
+        transaction.delete(recordRef(eventId, place, id));
+        if (oldNumber.exists()) transaction.delete(numberRef(eventId, id));
+        if (place) {
+          transaction.update(teamRef(eventId, place), {
+            participantIds: rosterWith(rosterWithout(ids, id), next), updatedAt: stamp, updatedBy: uid
+          });
+        }
+      }));
+      return { participantId: next, previousParticipantId: id, team: place };
     }
   };
 }

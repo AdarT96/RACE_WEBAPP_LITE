@@ -1989,6 +1989,74 @@ test('a candidate with data cannot be moved, by the client check or by the rules
   assert.equal((await getDoc(doc(db, 'events', 'event-1', 'candidates', '01_150'))).exists(), true);
 });
 
+test('a wrong candidate number is changed in place: same team, details and roster slot, old number freed', async () => {
+  const repo = intakeRepo('adjutant1'), db = userDb('adjutant1');
+  const read = path => getDoc(doc(db, 'events', 'event-1', ...path));
+  // Imported team candidate (no registry entry): 200 -> 250 in team 02.
+  const result = await repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: '0250' }, { eventStatus: 'active' });
+  assert.deepEqual(result, { participantId: '250', previousParticipantId: '200', team: '02' });
+  assert.equal((await read(['candidates', '02_200'])).exists(), false);
+  const moved = (await read(['candidates', '02_250'])).data();
+  assert.equal(moved.participantId, '250');
+  assert.equal(moved.team, '02');
+  assert.deepEqual((await read(['teams', '02'])).data().participantIds, ['250']);
+  assert.equal((await read(['candidateNumbers', '250'])).data().source, 'renumber');
+  assert.equal((await read(['candidateNumbers', '250'])).data().team, '02');
+  // General candidate from intake: its registry entry moves to the new number.
+  const { participantId } = await repo.createCandidate('event-1', person('נועה', { nationalId: '000000018' }), '');
+  await repo.renumberCandidate('event-1', { participantId, team: '', newParticipantId: '777' }, { eventStatus: 'active' });
+  assert.equal((await read(['unassignedCandidates', participantId])).exists(), false);
+  assert.equal((await read(['candidateNumbers', participantId])).exists(), false);
+  const general = (await read(['unassignedCandidates', '777'])).data();
+  assert.equal(general.fullName, 'נועה');
+  assert.equal(general.nationalId, '000000018');
+  // The freed number can be taken again (here: back to it).
+  await repo.renumberCandidate('event-1', { participantId: '777', team: '', newParticipantId: participantId }, { eventStatus: 'active' });
+  assert.equal((await read(['unassignedCandidates', participantId])).exists(), true);
+});
+
+test('a renumber never takes a number used anywhere in the event, and never for a candidate with data', async () => {
+  const repo = intakeRepo('adjutant1'), db = userDb('adjutant1');
+  // 100 lives in team 01 (imported, no registry entry); 250 is not taken.
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: '100' }, { eventStatus: 'active' }),
+    /מספר 100 כבר שייך למועמד בצוות 1/);
+  const { participantId } = await repo.createCandidate('event-1', person('יעל'), '');
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: participantId }, { eventStatus: 'active' }),
+    /כללי/);
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: 'abc' }, { eventStatus: 'active' }),
+    /אינו תקין/);
+  // 01_100 took part in a round.
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '100', team: '01', newParticipantId: '101' }, { eventStatus: 'active' }),
+    error => error instanceof IntakeMoveBlockedError && /סבב/.test(error.reasons.join(' ')));
+  // Rules: a status change blocks the raw renumber too; a plain registry
+  // entry ('legacy') cannot stand in for a renumber; a team record is never
+  // deleted outright.
+  const rawRenumber = (source = 'renumber') => runTransaction(db, async transaction => {
+    transaction.set(doc(db, 'events', 'event-1', 'candidateNumbers', '260'), numberEntry('260', '02', 'adjutant1', source));
+    transaction.set(doc(db, 'events', 'event-1', 'candidates', '02_260'), {
+      ...candidatePayload({ participantId: '260', team: '02', firstName: 'x', nationalId: '0' }),
+      statusChangedAt: serverTimestamp(), statusChangedBy: 'adjutant1', profileUpdatedAt: serverTimestamp(), profileUpdatedBy: 'adjutant1'
+    });
+    transaction.delete(doc(db, 'events', 'event-1', 'candidates', '02_200'));
+    transaction.update(doc(db, 'events', 'event-1', 'teams', '02'), { participantIds: ['260'], updatedAt: serverTimestamp(), updatedBy: 'adjutant1' });
+  });
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'events', 'event-1', 'candidates', '02_200'), { statusRevision: 1 });
+  });
+  await assertFails(rawRenumber());
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'events', 'event-1', 'candidates', '02_200'), { statusRevision: 0 });
+  });
+  await assertFails(rawRenumber('legacy'));
+  await assertFails(runTransaction(db, async transaction => {
+    transaction.delete(doc(db, 'events', 'event-1', 'candidates', '02_200'));
+    transaction.update(doc(db, 'events', 'event-1', 'teams', '02'), { participantIds: [], updatedAt: serverTimestamp(), updatedBy: 'adjutant1' });
+  }));
+  await assertSucceeds(rawRenumber());
+  // A registry entry whose record still exists cannot be released.
+  await assertFails(deleteDoc(doc(db, 'events', 'event-1', 'candidateNumbers', '260')));
+});
+
 test('adjutancy changes only roster numbers through registered moves, never team settings', async () => {
   const db = userDb('adjutant1');
   const team = doc(db, 'events', 'event-1', 'teams', '01');

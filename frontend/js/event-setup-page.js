@@ -7,6 +7,8 @@ import {
   buildCandidateRosterImport, candidateRowsFromMatrix, IMPORT_FIELD_LABELS
 } from './candidate-roster-import.js';
 import { createEventSetupRepository } from './event-setup-repository.js';
+import { IntakeMoveBlockedError, createIntakeRepository } from './intake-repository.js';
+import { intakeErrorMessage, moveBlockedMessage, normalizeNewParticipantNumber, renumberProblem } from './intake-model.js';
 import {
   ARTIFACT_STATUSES, EVENT_STATUSES, eventSetupReadiness, normalizeEventTeamId, eventTeamIds
 } from './event-setup-model.js';
@@ -170,11 +172,18 @@ function clearanceOptions(selected) {
 }
 
 function candidateRow(candidate = {}) {
-  const removalDisabled = Boolean(candidate.id && bundle?.event?.status === EVENT_STATUSES.ACTIVE);
+  const saved = Boolean(candidate.id);
+  const removalDisabled = Boolean(saved && bundle?.event?.status === EVENT_STATUSES.ACTIVE);
   candidate = normalizeCandidateProfile(candidate);
+  const number = escapeHtml(candidate.participantId === '0' ? '' : candidate.participantId || '');
+  // מועמד שמור: המספר משתנה רק דרך "שנה" — בדיקת ייחודיות בכל האירוע ושמירת הפרטים.
+  const numberField = saved
+    ? `<div class="candidate-number-cell"><input class="form-input" data-field="participantId" inputmode="numeric" value="${number}" readonly
+        title="לשינוי המספר לחץ על שנה"><button class="btn btn-ghost" type="button" data-renumber-candidate="${number}"
+        title="שינוי מספר מתגבש (אם הוזן מספר שגוי)">שנה</button></div>`
+    : `<input class="form-input" data-field="participantId" inputmode="numeric" value="${number}" placeholder="מספר">`;
   return `<div class="candidate-row" data-candidate-row>
-    <label><span>מספר מועמד</span><input class="form-input" data-field="participantId" inputmode="numeric" value="${escapeHtml(candidate.participantId === '0' ? '' : candidate.participantId || '')}" placeholder="מספר"
-      ${removalDisabled ? 'readonly title="מספר מועמד קיים אינו משתנה לאחר הפעלת האירוע"' : ''}></label>
+    <label><span>מספר מועמד</span>${numberField}</label>
     <label><span>שם מלא</span><input class="form-input" data-field="fullName" maxlength="80" value="${escapeHtml(candidate.fullName === '0' ? '' : candidate.fullName || '')}" placeholder="0 אם חסר"></label>
     <label><span>תעודת זהות</span><input class="form-input" data-field="nationalId" inputmode="numeric" value="${escapeHtml(candidate.nationalId === '0' ? '' : candidate.nationalId || '')}" placeholder="0 אם חסר"></label>
     <label><span>טלפון חירום</span><input class="form-input" data-field="emergencyContactPhone" inputmode="tel" value="${escapeHtml(candidate.emergencyContactPhone === '0' ? '' : candidate.emergencyContactPhone || '')}" placeholder="0 אם חסר"></label>
@@ -570,7 +579,49 @@ document.getElementById('add-candidate-button').addEventListener('click', () => 
 });
 document.getElementById('candidate-table').addEventListener('click', event => {
   if (event.target.closest('[data-remove-candidate]')) event.target.closest('[data-candidate-row]').remove();
+  const renumber = event.target.closest('[data-renumber-candidate]');
+  if (renumber) renumberCandidate(renumber);
 });
+
+// שינוי מספר מתגבש שהוזן שגוי (למשל בקובץ ה-Excel): אותו צוות ואותם פרטים,
+// מספר חדש ופנוי בכל האירוע (כל הצוותים, הכלליים ורישום המספרים). מותר רק
+// כל עוד למועמד אין נתונים — סבבים, ציון בתחנה כללית, שינוי מצב או המלצת
+// נשירה. השורה מתעדכנת במקום, כך ששינויים שלא נשמרו בשורות אחרות לא אובדים.
+async function renumberCandidate(button) {
+  if (rosterBusy) return;
+  const team = document.getElementById('candidate-team').value;
+  const current = button.dataset.renumberCandidate;
+  const row = (bundle?.candidates || []).find(item => item.team === team && String(item.participantId) === current);
+  if (!row) return;
+  const name = row.fullName && row.fullName !== '0' ? ` (${row.fullName})` : '';
+  const answer = prompt(`מספר מתגבש חדש למועמד ${current}${name}:`, '');
+  if (answer === null) return;
+  const problem = renumberProblem(bundle.candidates || [], row, answer);
+  if (problem) { showToast(problem, 'error'); return; }
+  const next = normalizeNewParticipantNumber(answer);
+  const eventStatus = bundle?.event?.status || '';
+  const unlock = lockRosterWorkspace();
+  setBusy(button, true, 'בודק…');
+  try {
+    const intake = createIntakeRepository(db, { uid: currentUser.uid, role: currentUser.role });
+    // בדיקה מוקדמת כדי לא לבקש אישור לשינוי שייחסם. הטרנזקציה בודקת שוב.
+    const reasons = await intake.dataReasons(currentEventId, row, { eventStatus });
+    if (reasons.length) throw new IntakeMoveBlockedError(reasons);
+    if (!confirm(`לשנות את מספר המועמד${name} בצוות ${Number(team)} מ-${current} ל-${next}?\nהפרטים והצוות נשארים, ומספר ${current} יתפנה.`)) return;
+    await intake.renumberCandidate(currentEventId, { participantId: current, team, newParticipantId: next },
+      { eventStatus });
+    row.participantId = next;
+    row.id = `${team}_${next}`;
+    const input = button.closest('[data-candidate-row]')?.querySelector('[data-field="participantId"]');
+    if (input) input.value = next;
+    button.dataset.renumberCandidate = next;
+    showToast(`מספר המועמד שונה מ-${current} ל-${next}.`, 'success');
+  } catch (error) {
+    showToast(error instanceof IntakeMoveBlockedError
+      ? moveBlockedMessage(error.reasons, { action: 'renumber' })
+      : (error?.code ? intakeErrorMessage(error) : error.message), 'error');
+  } finally { unlock(); setBusy(button, false); }
+}
 
 document.getElementById('save-candidates-button').addEventListener('click', async event => {
   if (rosterBusy) return;
