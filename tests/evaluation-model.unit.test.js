@@ -231,7 +231,11 @@ test('comparison chart ranks each repetition by how long it took', () => {
 
 test('a general station is evaluated without rounds through a virtual round 0', () => {
   assert.equal(isGeneralStationType({ measure: 'general' }), true);
+  assert.equal(isGeneralStationType({ measure: 'reps', rounds: false }), true);
+  assert.equal(isGeneralStationType({ measure: 'reps', rounds: true }), false);
+  assert.equal(isGeneralStationType({ measure: 'reps' }), false);
   assert.equal(isGeneralStationType({ measure: 'none' }), false);
+  assert.equal(isGeneralStationType({ measure: 'place', rounds: false }), false);
   const general = generalStationRace({ eventId: 'ev-1', team: '01', station: '08' });
   assert.equal(general.round, 0);
   assert.equal(isGeneralStationRace(general), true);
@@ -250,6 +254,53 @@ test('a general station is evaluated without rounds through a virtual round 0', 
   const entry = stationAssessmentEntry({ races: [old, general], assessmentsByRace, participantId: '100', evaluatorUid });
   assert.deepEqual(entry.scores, { resilience: 6, activity: 4 });
   assert.equal(stationAssessmentRace([old, general]).id, general.id);
+});
+
+test('a round-less reps station keeps measurements and scores on the virtual round 0', () => {
+  const jerrycans = { id: 'jerrycans', name: 'סחיבת ג׳ריקנים', measure: 'reps', rounds: false, measureLabel: 'מספר חזרות', params: [{ name: 'חוסן וכושר הסתגלות' }] };
+  const virtual = generalStationRace({ eventId: 'ev-1', team: '01', station: '01', participantIds: ['100'] });
+  const operational = race('race_ev-1_01_01_1', '01', 1);
+  const assessmentsByRace = new Map([
+    [virtual.id, assessment({ resilience: 5 }, { measurement: 9 })]
+  ]);
+  const summary = buildCandidateSummary({
+    participantId: '100',
+    races: [virtual, operational],
+    assessmentsByRace,
+    stationTypeForRace: () => jerrycans,
+    evaluatorUid
+  });
+  assert.equal(summary.stations.length, 1);
+  assert.equal(summary.stations[0].measure, 'reps');
+  assert.equal(summary.stations[0].scores.resilience, 5);
+  // operational round without measurement does not create a duplicate empty round card
+  assert.equal(summary.stations[0].rounds.length, 1);
+  assert.equal(summary.stations[0].rounds[0].round, 0);
+  assert.equal(summary.stations[0].rounds[0].measurement, 9);
+});
+
+test('pre-start evaluation on a round-based station persists after round 1 starts without adding a virtual round row', () => {
+  const sprints = { id: 'sprints', name: 'ספרינטים', measure: 'place', params: [{ name: 'חוסן וכושר הסתגלות' }] };
+  const virtual = generalStationRace({ eventId: 'ev-1', team: '01', station: '04', participantIds: ['100'] });
+  const round1 = race('race_ev-1_01_04_1', '04', 1);
+  const assessmentsByRace = new Map([
+    [virtual.id, assessment({ resilience: 6 }, { comments: [{ id: 'n1', text: 'הערכה לפני התחלת מפק״צ', authorUid: evaluatorUid, createdAt: 1, updatedAt: 1 }] })]
+  ]);
+  const arrivalsByRace = new Map([[round1.id, { order: ['100'] }]]);
+  const summary = buildCandidateSummary({
+    participantId: '100',
+    races: [virtual, round1],
+    assessmentsByRace,
+    arrivalsByRace,
+    stationTypeForRace: () => sprints,
+    evaluatorUid
+  });
+  assert.equal(summary.stations.length, 1);
+  assert.equal(summary.stations[0].assessmentRaceId, virtual.id);
+  assert.equal(summary.stations[0].scores.resilience, 6);
+  assert.equal(summary.stations[0].comments.length, 1);
+  assert.deepEqual(summary.stations[0].rounds.map(r => r.round), [1]);
+  assert.equal(summary.stations[0].rounds[0].place, 1);
 });
 
 test('manual count correction keeps tap times and marks the round as corrected', () => {
