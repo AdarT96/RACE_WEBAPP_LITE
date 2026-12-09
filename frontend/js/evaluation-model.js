@@ -362,13 +362,17 @@ export function buildCandidateSummary({
   stations.sort((a, b) => numericStationOrder(a.stationId) - numericStationOrder(b.stationId) || a.name.localeCompare(b.name, 'he'));
 
   const traitAverages = {};
-  TRAITS.forEach(trait => {
+  const allTraitIds = new Set([
+    ...TRAITS.map(trait => trait.id),
+    ...stations.flatMap(station => Object.keys(station.traitAverages || {}))
+  ]);
+  allTraitIds.forEach(traitId => {
     const stationMeans = stations
-      .map(station => station.traitAverages[trait.id])
+      .map(station => station.traitAverages[traitId])
       .filter(value => value != null);
     const value = average(stationMeans);
     if (value != null) {
-      traitAverages[trait.id] = { value, stationCount: stationMeans.length };
+      traitAverages[traitId] = { value, stationCount: stationMeans.length };
     }
   });
 

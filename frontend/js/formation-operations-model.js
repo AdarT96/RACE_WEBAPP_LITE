@@ -214,6 +214,21 @@ export function normalizeCandidateRecord(value, fallback = {}) {
   };
 }
 
+// הסרת פרטים מזהים ורפואיים בזיכרון עבור תפקידים שאינם מורשים לראותם (מעריך / מפק״צ),
+// תוך שמירה מלאה על מספר המועמד, הצוות והמצב התפעולי (פעיל / נשר וסיבת הנשירה).
+export function redactCandidateIdentity(record) {
+  if (!record || typeof record !== 'object') return record;
+  return {
+    ...record,
+    firstName: '',
+    fullName: '',
+    nationalId: '',
+    emergencyContactPhone: '',
+    doctorClearance: CLEARANCE_STATUSES.PENDING,
+    medicClearance: CLEARANCE_STATUSES.PENDING
+  };
+}
+
 export function normalizeRecommendation(value) {
   const recommendation = value && typeof value === 'object' ? value : {};
   const status = Object.values(RECOMMENDATION_STATUSES).includes(recommendation.status)

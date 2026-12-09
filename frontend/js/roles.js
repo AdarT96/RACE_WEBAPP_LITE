@@ -71,6 +71,12 @@ export function canManageIntake(role) {
   return [ROLES.ADJUTANT, ROLES.FORMATION_COMMANDER, ROLES.ADMIN].includes(String(role || ''));
 }
 
+// פרטים אישיים ורפואיים של מועמד (שם, ת״ז, טלפון חירום, כשירויות):
+// גלויים רק בטבלאות הקליטה ולמפקד/מנהל הגיבוש — מוסתרים ממעריכים וממפק״צים.
+export function canViewCandidateIdentity(role) {
+  return [ROLES.ADMIN, ROLES.FORMATION_COMMANDER, ROLES.ADJUTANT].includes(String(role || ''));
+}
+
 export function destinationForRole(role) {
   if (role === ROLES.ADMIN) return 'admin.html';
   if (role === ROLES.FORMATION_COMMANDER) return 'commander.html';
