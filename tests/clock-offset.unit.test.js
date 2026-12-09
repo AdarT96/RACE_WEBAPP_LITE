@@ -46,4 +46,5 @@ test('stopping a round that started seconds ago asks explicitly', () => {
   const race = start => ({ status: 'running', startedAt: Timestamp.fromMillis(start) });
   assert.match(stopConfirmationText(race(now - 8000), now), /לפני 8 שניות בלבד/);
   assert.equal(stopConfirmationText(race(now - 5 * 60000), now), 'לסיים את הסבב הנוכחי?');
+  assert.equal(stopConfirmationText(race(now - 10000), now), 'לסיים את הסבב הנוכחי?');
 });

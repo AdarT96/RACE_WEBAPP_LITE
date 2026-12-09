@@ -117,7 +117,7 @@ export const canRoleControlSession = canControlSession;
 
 // אישור עצירה: סבב שהתחיל לפני פחות מ-SHORT_ROUND_CONFIRM_MS כנראה נעצר בטעות
 // (בגיבוש 8.12: סבבים של 4–9 שניות עם 1–8 הגעות מתוך 17) — השאלה אומרת זאת במפורש.
-export const SHORT_ROUND_CONFIRM_MS = 30 * 1000;
+export const SHORT_ROUND_CONFIRM_MS = 9 * 1000;
 export function stopConfirmationText(race, nowMs = serverNowMs()) {
   const startMs = sessionStartMs(race);
   const elapsed = startMs == null ? null : Math.max(0, nowMs - startMs);
