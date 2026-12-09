@@ -446,6 +446,13 @@ service cloud.firestore {
         return existsAfter(numberRegistryPath(id)) && getAfter(numberRegistryPath(id)).data.team != team;
       }
 
+      // A renumber (wrong number in the Excel file) releases the old number:
+      // its registry entry is deleted in the same transaction, or a number
+      // from the import never had one.
+      function numberReleasedAfter(id) {
+        return !existsAfter(numberRegistryPath(id));
+      }
+
       function intakeRecordExistsAfter(team, id) {
         return team == ''
           ? existsAfter(/databases/$(database)/documents/events/$(eventId)/unassignedCandidates/$(id))
@@ -492,7 +499,16 @@ service cloud.firestore {
              (removed.size() == 1 && added.size() == 0 && after.size() == before.size() - 1 &&
               removed[0] is string &&
               !intakeRecordExistsAfter(teamNumber, removed[0]) &&
-              numberMovedAwayAfter(removed[0], teamNumber)));
+              numberMovedAwayAfter(removed[0], teamNumber)) ||
+             // Renumber: one number replaced by another in the same team.
+             (added.size() == 1 && removed.size() == 1 && after.size() == before.size() &&
+              resource.data.get('active', true) != false &&
+              added[0] is string && removed[0] is string &&
+              intakeRecordExistsAfter(teamNumber, added[0]) &&
+              numberHeldAfter(added[0], teamNumber) &&
+              getAfter(numberRegistryPath(added[0])).data.source == 'renumber' &&
+              !intakeRecordExistsAfter(teamNumber, removed[0]) &&
+              numberReleasedAfter(removed[0])));
         }
 
         allow read: if isAdmin() || isFormationCommander() ||
@@ -548,7 +564,8 @@ service cloud.firestore {
           request.resource.data.profileUpdatedAt == request.time &&
           request.resource.data.profileUpdatedBy == request.auth.uid;
         allow delete: if purgeableEvent(eventId) ||
-          (mayIntake(eventId) && numberMovedAwayAfter(participantId, ''));
+          (mayIntake(eventId) &&
+           (numberMovedAwayAfter(participantId, '') || numberReleasedAfter(participantId)));
       }
 
       // One document per participant number of the event. Creation is the
@@ -569,7 +586,7 @@ service cloud.firestore {
             entry.participantId == numberId &&
             numberId.size() <= 100 && numberId.matches('^[0-9]+$') && numberId != '0' &&
             entry.team is string && (entry.team == '' || entry.team.matches('^[0-9]{2}$')) &&
-            entry.source in ['intake', 'legacy'] &&
+            entry.source in ['intake', 'legacy', 'renumber'] &&
             entry.claimedAt is timestamp && entry.claimedBy is string &&
             entry.updatedAt == request.time && entry.updatedBy == request.auth.uid &&
             entry.schemaVersion == 1;
@@ -580,7 +597,7 @@ service cloud.firestore {
           request.resource.data.claimedAt == request.time &&
           request.resource.data.claimedBy == request.auth.uid &&
           intakeRecordExistsAfter(request.resource.data.team, numberId) &&
-          (request.resource.data.source == 'legacy' ||
+          (request.resource.data.source in ['legacy', 'renumber'] ||
            getAfter(/databases/$(database)/documents/events/$(eventId)/intake/counter).data.lastNumber == int(numberId));
         // A move: the number leaves exactly the place it was registered in and
         // arrives where its record now exists.
@@ -589,7 +606,9 @@ service cloud.firestore {
           request.resource.data.team != resource.data.team &&
           intakeRecordExistsAfter(request.resource.data.team, numberId) &&
           !intakeRecordExistsAfter(resource.data.team, numberId);
-        allow delete: if purgeableEvent(eventId);
+        // A renumber releases the old number once its record is gone.
+        allow delete: if purgeableEvent(eventId) ||
+          (mayIntake(eventId) && !intakeRecordExistsAfter(resource.data.team, numberId));
       }
 
       // intake/counter: the last number handed out by intake. It only grows,
@@ -904,15 +923,18 @@ service cloud.firestore {
           request.resource.data.profileRevision == resource.data.profileRevision + 1 &&
           request.resource.data.profileUpdatedAt == request.time &&
           request.resource.data.profileUpdatedBy == request.auth.uid;
-        // Intake removes a record only as the leaving side of a move, and only
-        // while the candidate has no data: status never changed, no dropout
-        // recommendation, number re-registered elsewhere and off this roster.
+        // Intake removes a record only as the leaving side of a move or a
+        // renumber, and only while the candidate has no data: status never
+        // changed, no dropout recommendation, number re-registered elsewhere or
+        // released, and off this roster (the roster rule ties a removal to a
+        // move or to the renumbered record arriving in the same team).
         // (Rounds are checked by the client; rules cannot query them.)
         allow delete: if purgeableEvent(eventId) ||
           (mayIntake(eventId) &&
            resource.data.statusRevision == 0 && resource.data.status == 'active' &&
            !exists(/databases/$(database)/documents/events/$(eventId)/dropoutRecommendations/$(candidateId)) &&
-           numberMovedAwayAfter(resource.data.participantId, resource.data.team) &&
+           (numberMovedAwayAfter(resource.data.participantId, resource.data.team) ||
+            numberReleasedAfter(resource.data.participantId)) &&
            !(resource.data.participantId in eventTeamAfter(resource.data.team).participantIds));
       }
 
@@ -1046,6 +1068,32 @@ service cloud.firestore {
         allow read: if isAdmin() || isFormationCommander();
         allow create: if (isAdmin() || isFormationCommander()) &&
           isActiveEvent(eventId) && validTransition();
+        allow delete: if purgeableEvent(eventId);
+      }
+
+      // Summary evaluation (fit for the role, 1-7; boys also integrity): one
+      // document per evaluator or team operator, {team}_{uid}. Like station
+      // evaluations, everyone reads and writes only their own; admin reads all.
+      match /summaryEvaluations/{summaryId} {
+        function ownSummaryId() {
+          return signedIn() && summaryId.matches('^[0-9]{2}_' + request.auth.uid + '$');
+        }
+
+        function validSummary() {
+          let data = request.resource.data;
+          return data.keys().hasAll(['evaluatorUid', 'evaluatorName', 'role', 'team', 'entries', 'schemaVersion', 'updatedAt']) &&
+            data.keys().hasOnly(['evaluatorUid', 'evaluatorName', 'role', 'team', 'entries', 'schemaVersion', 'updatedAt']) &&
+            data.evaluatorUid == request.auth.uid &&
+            data.team is string && summaryId == data.team + '_' + request.auth.uid &&
+            data.role in ['evaluator', 'operator'] && isApprovedRole(data.role) &&
+            data.evaluatorName is string && data.evaluatorName.size() <= 120 &&
+            data.entries is map && data.entries.size() <= 40 &&
+            data.schemaVersion == 1 && data.updatedAt == request.time;
+        }
+
+        allow read: if isAdmin() || ownSummaryId();
+        allow create, update: if isActiveEvent(eventId) && ownSummaryId() &&
+          isOwnTeam(summaryId.split('_')[0]) && validSummary();
         allow delete: if purgeableEvent(eventId);
       }
 

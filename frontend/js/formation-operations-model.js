@@ -1,6 +1,7 @@
 import {
   buildTeamOperationalStatus, operationalTimestampMs
 } from './station-operational-status.js';
+import { serverNowMs } from './session-policy.js';
 
 export const FORMATION_EVENT_SCHEMA_VERSION = 3;
 export const TEAM_ROSTER_SCHEMA_VERSION = 3;
@@ -267,7 +268,7 @@ export function buildFormationDashboardSnapshot({
   candidates = [],
   recommendations = [],
   races = [],
-  nowMs = Date.now(),
+  nowMs = serverNowMs(),
   isRaceRunning
 } = {}) {
   const normalizedCandidates = (Array.isArray(candidates) ? candidates : [])

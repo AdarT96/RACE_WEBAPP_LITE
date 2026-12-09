@@ -19,6 +19,7 @@ import { createArrivalRepository } from './helpers/arrival-repository.js';
 import { createMessagesRepository } from './helpers/messages-repository.js';
 import { createEvaluationRepository } from './helpers/evaluation-repository.js';
 import { createIntakeRepository, IntakeMoveBlockedError } from './helpers/intake-repository.js';
+import { createSummaryEvaluationRepository } from './helpers/summary-evaluation-repository.js';
 import { candidateRowsFromMatrix, buildCandidateRosterImport } from '../frontend/js/candidate-roster-import.js';
 import { generalStationRaceId } from '../frontend/js/evaluation-model.js';
 
@@ -1990,6 +1991,74 @@ test('a candidate with data cannot be moved, by the client check or by the rules
   assert.equal((await getDoc(doc(db, 'events', 'event-1', 'candidates', '01_150'))).exists(), true);
 });
 
+test('a wrong candidate number is changed in place: same team, details and roster slot, old number freed', async () => {
+  const repo = intakeRepo('adjutant1'), db = userDb('adjutant1');
+  const read = path => getDoc(doc(db, 'events', 'event-1', ...path));
+  // Imported team candidate (no registry entry): 200 -> 250 in team 02.
+  const result = await repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: '0250' }, { eventStatus: 'active' });
+  assert.deepEqual(result, { participantId: '250', previousParticipantId: '200', team: '02' });
+  assert.equal((await read(['candidates', '02_200'])).exists(), false);
+  const moved = (await read(['candidates', '02_250'])).data();
+  assert.equal(moved.participantId, '250');
+  assert.equal(moved.team, '02');
+  assert.deepEqual((await read(['teams', '02'])).data().participantIds, ['250']);
+  assert.equal((await read(['candidateNumbers', '250'])).data().source, 'renumber');
+  assert.equal((await read(['candidateNumbers', '250'])).data().team, '02');
+  // General candidate from intake: its registry entry moves to the new number.
+  const { participantId } = await repo.createCandidate('event-1', person('נועה', { nationalId: '000000018' }), '');
+  await repo.renumberCandidate('event-1', { participantId, team: '', newParticipantId: '777' }, { eventStatus: 'active' });
+  assert.equal((await read(['unassignedCandidates', participantId])).exists(), false);
+  assert.equal((await read(['candidateNumbers', participantId])).exists(), false);
+  const general = (await read(['unassignedCandidates', '777'])).data();
+  assert.equal(general.fullName, 'נועה');
+  assert.equal(general.nationalId, '000000018');
+  // The freed number can be taken again (here: back to it).
+  await repo.renumberCandidate('event-1', { participantId: '777', team: '', newParticipantId: participantId }, { eventStatus: 'active' });
+  assert.equal((await read(['unassignedCandidates', participantId])).exists(), true);
+});
+
+test('a renumber never takes a number used anywhere in the event, and never for a candidate with data', async () => {
+  const repo = intakeRepo('adjutant1'), db = userDb('adjutant1');
+  // 100 lives in team 01 (imported, no registry entry); 250 is not taken.
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: '100' }, { eventStatus: 'active' }),
+    /מספר 100 כבר שייך למועמד בצוות 1/);
+  const { participantId } = await repo.createCandidate('event-1', person('יעל'), '');
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: participantId }, { eventStatus: 'active' }),
+    /כללי/);
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '200', team: '02', newParticipantId: 'abc' }, { eventStatus: 'active' }),
+    /אינו תקין/);
+  // 01_100 took part in a round.
+  await assert.rejects(repo.renumberCandidate('event-1', { participantId: '100', team: '01', newParticipantId: '101' }, { eventStatus: 'active' }),
+    error => error instanceof IntakeMoveBlockedError && /סבב/.test(error.reasons.join(' ')));
+  // Rules: a status change blocks the raw renumber too; a plain registry
+  // entry ('legacy') cannot stand in for a renumber; a team record is never
+  // deleted outright.
+  const rawRenumber = (source = 'renumber') => runTransaction(db, async transaction => {
+    transaction.set(doc(db, 'events', 'event-1', 'candidateNumbers', '260'), numberEntry('260', '02', 'adjutant1', source));
+    transaction.set(doc(db, 'events', 'event-1', 'candidates', '02_260'), {
+      ...candidatePayload({ participantId: '260', team: '02', firstName: 'x', nationalId: '0' }),
+      statusChangedAt: serverTimestamp(), statusChangedBy: 'adjutant1', profileUpdatedAt: serverTimestamp(), profileUpdatedBy: 'adjutant1'
+    });
+    transaction.delete(doc(db, 'events', 'event-1', 'candidates', '02_200'));
+    transaction.update(doc(db, 'events', 'event-1', 'teams', '02'), { participantIds: ['260'], updatedAt: serverTimestamp(), updatedBy: 'adjutant1' });
+  });
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'events', 'event-1', 'candidates', '02_200'), { statusRevision: 1 });
+  });
+  await assertFails(rawRenumber());
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await updateDoc(doc(context.firestore(), 'events', 'event-1', 'candidates', '02_200'), { statusRevision: 0 });
+  });
+  await assertFails(rawRenumber('legacy'));
+  await assertFails(runTransaction(db, async transaction => {
+    transaction.delete(doc(db, 'events', 'event-1', 'candidates', '02_200'));
+    transaction.update(doc(db, 'events', 'event-1', 'teams', '02'), { participantIds: [], updatedAt: serverTimestamp(), updatedBy: 'adjutant1' });
+  }));
+  await assertSucceeds(rawRenumber());
+  // A registry entry whose record still exists cannot be released.
+  await assertFails(deleteDoc(doc(db, 'events', 'event-1', 'candidateNumbers', '260')));
+});
+
 test('adjutancy changes only roster numbers through registered moves, never team settings', async () => {
   const db = userDb('adjutant1');
   const team = doc(db, 'events', 'event-1', 'teams', '01');
@@ -2271,6 +2340,40 @@ test('event map: only the admin prepares a draft event map; the commander delete
   await assertSucceeds(setDoc(mapRef(userDb('admin1')), mapPayload('admin1')));
   await assertFails(deleteDoc(mapRef(userDb('evaluator1'))));
   await assertSucceeds(deleteDoc(mapRef(userDb('formation1'))));
+});
+
+// ---- הערכה מסכמת (events/{eventId}/summaryEvaluations) ----
+test('summary evaluation: evaluator and team operator each keep their own; only admin reads all', async () => {
+  const summaryRef = (db, id) => doc(db, 'events', 'event-1', 'summaryEvaluations', id);
+  const evaluator = createSummaryEvaluationRepository(userDb('evaluator1'), { uid: 'evaluator1', name: 'מעריך 1', role: 'evaluator' });
+  const operator = createSummaryEvaluationRepository(userDb('operator1'), { uid: 'operator1', name: 'מפקצ 1', role: 'operator' });
+  await assertSucceeds(getDoc(summaryRef(userDb('evaluator1'), '01_evaluator1')), 'reading a missing own document');
+  await evaluator.save('event-1', '01', '100', { fit: 6, note: 'מתאימה' });
+  await evaluator.save('event-1', '01', '101', { fit: 3 });
+  await operator.save('event-1', '01', '100', { fit: 5 });
+  const own = (await getDoc(summaryRef(userDb('evaluator1'), '01_evaluator1'))).data();
+  assert.equal(own.entries['100'].fit, 6);
+  assert.equal(own.entries['101'].fit, 3);
+  assert.equal(own.role, 'evaluator');
+
+  // privacy: another evaluator, the operator, the commander and another team never read it
+  await assertFails(getDoc(summaryRef(userDb('evaluator2'), '01_evaluator1')));
+  await assertFails(getDoc(summaryRef(userDb('operator1'), '01_evaluator1')));
+  await assertFails(getDoc(summaryRef(userDb('formation1'), '01_evaluator1')));
+  await assertFails(getDocs(collection(userDb('evaluator1'), 'events', 'event-1', 'summaryEvaluations')));
+  const all = await createSummaryEvaluationRepository(userDb('admin1'), { uid: 'admin1', role: 'admin' }).listAll('event-1');
+  assert.deepEqual(all.map(item => item.id).sort(), ['01_evaluator1', '01_operator1']);
+
+  // writes: only own id, own team, own role; nobody writes for another team or impersonates a role
+  const payload = (uid, team, role) => ({
+    evaluatorUid: uid, evaluatorName: 'x', role, team, entries: { '100': { fit: 4 } }, schemaVersion: 1, updatedAt: serverTimestamp()
+  });
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '01_evaluator2'), payload('evaluator2', '01', 'evaluator')));
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '02_evaluator1'), payload('evaluator1', '02', 'evaluator')));
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '01_evaluator1'), payload('evaluator1', '01', 'operator')));
+  await assertFails(setDoc(summaryRef(userDb('formation1'), '01_formation1'), payload('formation1', '01', 'evaluator')));
+  await assertFails(setDoc(summaryRef(userDb('evaluator1'), '01_evaluator1'), { ...payload('evaluator1', '01', 'evaluator'), extra: 1 }));
+  await assertFails(deleteDoc(summaryRef(userDb('evaluator1'), '01_evaluator1')));
 });
 
 // ---- הערכת תחנה כללית (events/{eventId}/stationEvaluations) ----

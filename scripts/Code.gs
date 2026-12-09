@@ -94,6 +94,7 @@ function doPost(e) {
     if (type === "reset_registries")       return handleResetRegistries_(ss, payload);
     if (type === "set_drive_target")       return handleSetDriveTarget_(payload);
     if (type === "get_drive_target")       return handleGetDriveTarget_();
+    if (type === "write_summary_sheet")    return handleWriteSummarySheet_(payload);
     return handleRaceRow_(ss, payload);
 
   } catch (err) {
@@ -110,13 +111,14 @@ function doPost(e) {
 // בלי זה אין דרך להבדיל בין "הקוד נשמר בעורך" לבין "הקוד נפרס" —
 // שמירה לבדה אינה מעלה לאוויר, וזה בדיוק המקום שבו טעינו.
 // לעדכן את CODE_VERSION בכל שינוי מהותי ב-Code.gs.
-var CODE_VERSION = "2026-12-07-formation-catalog-v1";
+var CODE_VERSION = "2026-12-09-summary-sheet-v1";
 
 // FEATURES מפורט כאן ונבדק מול הראוטר בבדיקה למטה, כדי ש-doGet לא יוכל
 // להצהיר על יכולת שאינה קיימת בפריסה. הצהרה לא מדויקת גרועה מכלום:
 // היא גורמת לבדיקת הפריסה לעבור בזמן שהיא בעצם נכשלת.
 var FEATURES = ["ensure_team_sheet", "audit_files", "reset_registries", "sync_batch",
-                "set_drive_target", "get_drive_target", "event_scoped_files", "ensure_files", "formation_catalog_v1"];
+                "set_drive_target", "get_drive_target", "event_scoped_files", "ensure_files", "formation_catalog_v1",
+                "summary_sheet_v1"];
 
 function doGet(e) {
   return buildDataResponse_(true, "Gibush sync alive", {
@@ -1344,6 +1346,74 @@ function getOrCreateSheet_(ss, name) {
   var sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
   return sh;
+}
+
+// ════════════════════════════════════════════════════════════
+//  "סדין כולל" — כל התוצאות של האירוע בקובץ אחד
+// ════════════════════════════════════════════════════════════
+// האפליקציה (מנהל) בונה את הטבלה מכל הנתונים ושולחת אותה כאן: שתי שורות
+// כותרת (תחנות ממוזגות בשורה 1; "מעריך N" ותכונות בשורה 2) ושורה לכל מתגבש.
+// קובץ אחד לאירוע, בתיקיית האירוע. נבנה מחדש בכל שליחה (הנתונים באפליקציה
+// הם המקור), ולכן שינוי ידני בקובץ יידרס בעדכון הבא.
+var SUMMARY_SHEET_PROP_PREFIX = "SUMMARY_SHEET_";
+var SUMMARY_SHEET_TAB = "סדין כולל";
+var SUMMARY_MAX_COLUMNS = 2000;
+var SUMMARY_MAX_ROWS = 1000;
+
+function handleWriteSummarySheet_(payload) {
+  var eventId = String(payload.eventId || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(eventId)) return buildResponse(false, "Missing eventId");
+  var sheet = payload.sheet || {};
+  var header1 = sheet.header1, header2 = sheet.header2, rows = sheet.rows || [];
+  if (!Array.isArray(header1) || !Array.isArray(header2) || !Array.isArray(rows) ||
+      header1.length !== header2.length || header1.length < 3 || header1.length > SUMMARY_MAX_COLUMNS ||
+      rows.length > SUMMARY_MAX_ROWS ||
+      rows.some(function (row) { return !Array.isArray(row) || row.length !== header1.length; })) {
+    return buildResponse(false, "Invalid summary sheet — no data was written");
+  }
+  var width = header1.length;
+  var props = PropertiesService.getScriptProperties();
+  var propKey = SUMMARY_SHEET_PROP_PREFIX + eventId;
+  var ss = null, created = false, placement = "";
+  var knownId = props.getProperty(propKey);
+  if (knownId) {
+    try {
+      if (!DriveApp.getFileById(knownId).isTrashed()) ss = SpreadsheetApp.openById(knownId);
+    } catch (err) { ss = null; }
+  }
+  if (!ss) {
+    ss = SpreadsheetApp.create("סדין כולל — " + safeDriveName_(payload.eventName || eventId));
+    placement = placeCreatedFile_(ss.getId(), eventFolder_(eventId, payload.eventName));
+    props.setProperty(propKey, ss.getId());
+    created = true;
+  }
+  var tab = ss.getSheetByName(SUMMARY_SHEET_TAB);
+  if (!tab) {
+    tab = ss.getSheets()[0];
+    tab.setName(SUMMARY_SHEET_TAB);
+  }
+  tab.clear();
+  var used = tab.getRange(1, 1, Math.max(1, tab.getMaxRows()), Math.max(1, tab.getMaxColumns()));
+  used.breakApart();
+  if (tab.getMaxColumns() < width) tab.insertColumnsAfter(tab.getMaxColumns(), width - tab.getMaxColumns());
+  var values = [header1, header2].concat(rows).map(function (row) {
+    return row.map(function (cell) { return cell === null || cell === undefined ? "" : cell; });
+  });
+  tab.getRange(1, 1, values.length, width).setValues(values);
+  (sheet.merges || []).forEach(function (group) {
+    var column = Number(group.column), span = Number(group.span);
+    if (column >= 0 && span > 1 && column + span <= width) tab.getRange(1, column + 1, 1, span).merge();
+  });
+  tab.getRange(1, 1, 1, width).setFontWeight("bold").setBackground("#1e1b4b").setFontColor("#ffffff")
+     .setHorizontalAlignment("center");
+  tab.getRange(2, 1, 1, width).setFontWeight("bold").setBackground("#e0e7ff").setHorizontalAlignment("center");
+  tab.setRightToLeft(true);
+  tab.setFrozenRows(2);
+  tab.setFrozenColumns(3);
+  if (placement) addRequestWarning_(placement);
+  return buildDataResponse_(true, created ? "summary sheet created" : "summary sheet updated", {
+    url: ss.getUrl(), fileId: ss.getId(), created: created, rows: rows.length, columns: width
+  });
 }
 
 function buildResponse(success, message) {

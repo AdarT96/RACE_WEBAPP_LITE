@@ -462,6 +462,13 @@ input[type=range] {
 .toast.error   { background: #7f1d1d; border: 1px solid #ef4444; color: #fecaca; }
 .toast.info    { background: #1e3a5f; border: 1px solid #3b82f6; color: #bfdbfe; }
 
+/* חלון ההערכה פתוח: ההודעה עוברת לראש המסך, מעל החלון, וקטנה — לא מסתירה את "סיום" */
+body.eval-sheet-open #toast-container {
+  top: calc(env(safe-area-inset-top, 0px) + 10px); bottom: auto;
+  left: 50%; right: auto; transform: translateX(-50%); align-items: center;
+}
+.toast.compact { min-width: 0; padding: 6px 14px; font-size: 13px; font-weight: 700; animation: none; }
+
 @keyframes slideIn {
   from { transform: translateX(-100%); opacity: 0; }
   to   { transform: translateX(0);     opacity: 1; }

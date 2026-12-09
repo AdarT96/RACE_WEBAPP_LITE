@@ -3,7 +3,8 @@ import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/fi
 import {
   collection, doc, getDoc, onSnapshot, query, where
 } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js';
-import { isSessionEffectivelyRunning } from './session-policy.js';
+import { isSessionEffectivelyRunning, serverNowMs } from './session-policy.js';
+import { measureClockOffset } from './clock-offset.js';
 import { EVALUATION_SCHEMA_VERSION, isGeneralStationType } from './evaluation-model.js';
 import {
   CANDIDATE_STATUSES, DROPOUT_REASONS, buildFormationDashboardSnapshot,
@@ -18,6 +19,7 @@ import './station-operational-dialog.js';
 import { resolveActiveUserContext } from './active-user-context.js';
 import { createForegroundGate, markLoad } from './load-priority.js';
 import { openFirestore, signOutAndClearCache, getDocPatiently } from './firestore-cache.js';
+import { startLoadWatchdog } from './load-watchdog.js';
 import { mountMessageCenter } from './message-center.js';
 import { activeEventIdFromPointer } from './messages-model.js';
 import { createFormationCatalogRepository, browserCatalogDefaults } from './formation-catalog-repository.js';
@@ -59,6 +61,8 @@ let stationTypes = {};
 let candidateSearchQuery = '';
 // הודעות פנימיות הן עבודת רקע: מתחילות אחרי שהדשבורד הוצג (או שנחסם).
 const foreground = createForegroundGate();
+// דשבורד שנתקע על "טוען" (מטמון מקומי שלא עונה) נטען שוב ישירות מהשרת
+const loadWatchdog = startLoadWatchdog();
 let messageCenter = null;
 
 const text = (id, value) => {
@@ -85,6 +89,7 @@ function clearEventSubscriptions() {
 }
 
 function showBlocking(message) {
+  loadWatchdog.done();
   foreground.release();
   const block = document.getElementById('blocking-message');
   block.textContent = message;
@@ -153,6 +158,7 @@ function attachEvent(nextEventId) {
     }
     markLoad('event loaded');
     renderDashboard();
+    loadWatchdog.done();
     foreground.release();
   }, fail('האירוע')));
   eventSubscriptions.push(onSnapshot(collection(db, 'events', eventId, 'teams'), snapshot => {
@@ -223,7 +229,7 @@ function stationLabelHtml(teamRow) {
 // צוות שעבר תחנה מסומן "תחנה חדשה" לכמה דקות, כדי שהמעבר מסבב 4 לסבב 1 יהיה ברור.
 const STATION_NEW_MS = 3 * 60 * 1000;
 const teamStations = new Map();
-function stationChangedRecently(teamRow, nowMs = Date.now()) {
+function stationChangedRecently(teamRow, nowMs = serverNowMs()) {
   const seen = teamStations.get(teamRow.team);
   if (!seen || seen.station !== teamRow.station) {
     teamStations.set(teamRow.team, { station: teamRow.station, changedAt: seen?.station ? nowMs : 0 });
@@ -298,7 +304,7 @@ window.openTeamStationDetails = teamValue => {
   if (!team?.station) return;
   document.getElementById('station-operational-dialog')?.show({
     team: team.team, stationId: team.station, stationName: stationName(team),
-    races, nowMs: Date.now()
+    races, nowMs: serverNowMs()
   });
 };
 
@@ -420,7 +426,7 @@ window.renderDashboard = () => {
   if (eventData?.status !== 'active' || stationCatalogEventId !== eventId) return;
   const snapshot = buildFormationDashboardSnapshot({
     event: eventData, teams, candidates, recommendations, races,
-    nowMs: Date.now(), isRaceRunning: isSessionEffectivelyRunning
+    nowMs: serverNowMs(), isRaceRunning: isSessionEffectivelyRunning
   });
   latestDashboardSnapshot = snapshot;
   document.getElementById('blocking-message').hidden = true;
@@ -440,7 +446,7 @@ window.renderDashboard = () => {
   renderRecommendations(snapshot);
   renderReasonBars(snapshot);
   renderCandidateDetails();
-  document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: Date.now() });
+  document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: serverNowMs() });
   effectiveRaceSignature = snapshot.teams.map(team => `${team.team}:${team.raceStatus}:${team.currentRace?.id || ''}`).join('|');
 };
 
@@ -574,6 +580,8 @@ onAuthStateChanged(auth, async user => {
     return;
   }
   markLoad('auth ready');
+  // שעון הטלפון מול השרת — "סבב רץ / הסתיים" בדשבורד לפי הזמן המתוקן (ברקע, לא מעכב טעינה)
+  measureClockOffset().then(() => renderDashboard?.());
   try {
     // מצביע האירוע נקרא במקביל לפרופיל; ה-catch רק מסמן את ההבטחה כמטופלת
     const pointerRead = getDocPatiently(doc(db, 'settings', 'activeEvent'));
@@ -625,12 +633,12 @@ onAuthStateChanged(auth, async user => {
       if (!eventData) return;
       const snapshot = buildFormationDashboardSnapshot({
         event: eventData, teams, candidates, recommendations, races,
-        nowMs: Date.now(), isRaceRunning: isSessionEffectivelyRunning
+        nowMs: serverNowMs(), isRaceRunning: isSessionEffectivelyRunning
       });
       const signature = snapshot.teams
         .map(team => `${team.team}:${team.raceStatus}:${team.currentRace?.id || ''}`).join('|');
       if (signature !== effectiveRaceSignature) renderDashboard();
-      document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: Date.now() });
+      document.getElementById('station-operational-dialog')?.refresh({ races, nowMs: serverNowMs() });
     }, 1000);
   } catch (error) {
     showBlocking('הכניסה לדשבורד נכשלה: ' + error.message);

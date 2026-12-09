@@ -11,17 +11,22 @@
 // במכשיר ונשלחים בתור כשיש קליטה; התחלה/סיום סבב הם שמירה אחת שהשרת אוכף.
 
 import {
-  initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
+  initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
   waitForPendingWrites, terminate, clearIndexedDbPersistence, getDoc
 } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js';
 import { signOut } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js';
+import { memoryCacheRequested } from './load-watchdog.js';
 
 const PENDING_WRITES_TIMEOUT_MS = 3000;
 
 export function openFirestore(app) {
   try {
+    // מסך שנתקע בטעינה (load-watchdog.js) נטען שוב בלי המטמון המקומי, עד סוף
+    // הלשונית הנוכחית — המטמון הוא שלא ענה. פתיחה חדשה חוזרת למטמון הרגיל.
     return initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+      localCache: memoryCacheRequested()
+        ? memoryLocalCache()
+        : persistentLocalCache({ tabManager: persistentMultipleTabManager() })
     });
   } catch (error) {
     // כבר אותחל באותו דף — מחזירים את המופע הקיים.

@@ -7,7 +7,7 @@
     'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js'
   ];
   var CACHE_PREFIX = 'gibush-shell-';
-  var CACHE_VERSION = 'v7';
+  var CACHE_VERSION = 'v13';
   var CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
 
   // קבצי המעטפת שמוטמעים מראש בהתקנה. בדיקת יחידה מוודאת שהרשימה מכסה את כל
@@ -21,16 +21,17 @@
   ];
   var SHELL_MODULES = [
     'active-user-context', 'app-navigation-model', 'arrival-controller', 'arrival-order-model',
-    'arrival-repository', 'auth', 'candidate-roster-import', 'candidate-roster-repository', 'collapsible-cards',
+    'arrival-repository', 'auth', 'candidate-roster-import', 'clock-offset', 'candidate-roster-repository', 'collapsible-cards',
     'commander-dashboard', 'evaluation-model', 'event-map', 'event-map-model', 'evaluation-repository', 'event-roster-plan',
     'event-setup-model', 'event-setup-page', 'event-setup-repository', 'firebase-config',
     'firestore-cache', 'formation-alerts-model', 'formation-catalog', 'formation-catalog-repository', 'formation-operations-model',
     'formation-operations-repository', 'intake-model', 'intake-page', 'intake-repository',
-    'issue-report', 'load-priority', 'map-page', 'message-center', 'messages-model', 'messages-repository',
+    'issue-report', 'load-priority', 'load-watchdog', 'map-page', 'message-center', 'messages-model', 'messages-repository',
     'private-notes-repository', 'roles', 'round-navigation-model', 'schedule-excel-adapter',
     'schedule-model', 'schedule-page', 'schedule-publication-model', 'schedule-repository',
-    'session-policy', 'staff-assignment', 'station-intensity', 'station-operational-dialog',
-    'station-operational-status', 'station-types', 'team-snapshot-model', 'toast'
+    'session-policy', 'sheet-history', 'staff-assignment', 'station-intensity', 'station-operational-dialog',
+    'station-operational-status', 'station-types', 'summary-evaluation-repository', 'summary-evaluation-ui',
+    'summary-sheet-model', 'team-snapshot-model', 'toast'
   ].map(function (name) { return 'js/' + name + '.js'; });
 
   // החלטה לכל בקשה: 'same-origin' | 'sdk' | 'skip'. skip = ה-SW לא נוגע בבקשה

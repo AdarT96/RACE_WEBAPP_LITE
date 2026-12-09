@@ -1,4 +1,4 @@
-import { isSessionEffectivelyRunning } from './session-policy.js';
+import { isSessionEffectivelyRunning, serverNowMs } from './session-policy.js';
 
 export const STATION_OPERATIONAL_STATUSES = Object.freeze({
   NOT_STARTED: 'not_started',
@@ -54,7 +54,7 @@ export function stationOperationalStatusLabel(statusOrSnapshot) {
 }
 
 export function buildStationOperationalStatus({
-  team, stationId, races = [], nowMs = Date.now(),
+  team, stationId, races = [], nowMs = serverNowMs(),
   isRaceRunning = isSessionEffectivelyRunning
 } = {}) {
   const normalizedTeam = normalizeTeam(team);
@@ -88,7 +88,7 @@ export function buildStationOperationalStatus({
 }
 
 export function buildTeamOperationalStatus({
-  team, races = [], nowMs = Date.now(),
+  team, races = [], nowMs = serverNowMs(),
   isRaceRunning = isSessionEffectivelyRunning
 } = {}) {
   const normalizedTeam = normalizeTeam(team);

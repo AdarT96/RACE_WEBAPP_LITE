@@ -7,6 +7,22 @@ import { canControlSession } from './roles.js';
 // תקרת סבב: 30 דקות. סבב שהמפק״צ לא עצר נסגר לבד בתקרה (גם אם יצא מהמסך).
 export const DEFAULT_SESSION_LIMIT_SECONDS = 30 * 60;
 
+// ── שעון מתוקן ──
+// טלפון עם שעון לא מדויק (בגיבוש 8.12: +5.4 דקות) עצר סבב אוטומטית מוקדם מדי והציג
+// שעון סבב שגוי. ההפרש מול השרת נמדד בפתיחת הדף (clock-offset.js) ומוחל רק כשהוא
+// ברור (מעל CLOCK_OFFSET_APPLY_MS) — שעון תקין לא מקבל "תיקון" של רעש מדידה.
+export const CLOCK_OFFSET_APPLY_MS = 2000;
+export const CLOCK_OFFSET_WARN_MS = 60 * 1000;
+let clockOffsetMs = 0;
+export function setClockOffsetMs(offsetMs) {
+  const value = Number(offsetMs);
+  clockOffsetMs = Number.isFinite(value) && Math.abs(value) > CLOCK_OFFSET_APPLY_MS ? Math.round(value) : 0;
+  return clockOffsetMs;
+}
+export function clockOffset() { return clockOffsetMs; }
+// "עכשיו" לפי השרת: שעון המכשיר + ההפרש שנמדד (0 כשהשעון תקין או לא נמדד).
+export function serverNowMs() { return Date.now() + clockOffsetMs; }
+
 export function timestampToMs(value) {
   if (value == null) return null;
   if (typeof value.toMillis === 'function') return value.toMillis();
@@ -52,17 +68,17 @@ export function sessionDeadlineMs(race) {
   return startedAt == null ? null : startedAt + sessionLimitMs(race);
 }
 
-export function isSessionExpired(race, nowMs = Date.now()) {
+export function isSessionExpired(race, nowMs = serverNowMs()) {
   if (!race || race.status !== 'running') return false;
   const deadline = sessionDeadlineMs(race);
   return deadline != null && Number(nowMs) >= deadline;
 }
 
-export function isSessionEffectivelyRunning(race, nowMs = Date.now()) {
+export function isSessionEffectivelyRunning(race, nowMs = serverNowMs()) {
   return Boolean(race?.status === 'running' && !isSessionExpired(race, nowMs));
 }
 
-export function effectiveSessionEndMs(race, nowMs = Date.now()) {
+export function effectiveSessionEndMs(race, nowMs = serverNowMs()) {
   const startedAt = sessionStartMs(race);
   if (startedAt == null) return null;
   const deadline = startedAt + sessionLimitMs(race);
@@ -73,7 +89,7 @@ export function effectiveSessionEndMs(race, nowMs = Date.now()) {
   return Math.max(startedAt, Math.min(candidate, deadline));
 }
 
-export function effectiveSessionElapsedMs(race, nowMs = Date.now()) {
+export function effectiveSessionElapsedMs(race, nowMs = serverNowMs()) {
   const startedAt = sessionStartMs(race);
   const endedAt = effectiveSessionEndMs(race, nowMs);
   return startedAt == null || endedAt == null ? null : endedAt - startedAt;
@@ -98,3 +114,16 @@ export function repetitionDurationsMs(race, tapTimes) {
 }
 
 export const canRoleControlSession = canControlSession;
+
+// אישור עצירה: סבב שהתחיל לפני פחות מ-SHORT_ROUND_CONFIRM_MS כנראה נעצר בטעות
+// (בגיבוש 8.12: סבבים של 4–9 שניות עם 1–8 הגעות מתוך 17) — השאלה אומרת זאת במפורש.
+export const SHORT_ROUND_CONFIRM_MS = 9 * 1000;
+export function stopConfirmationText(race, nowMs = serverNowMs()) {
+  const startMs = sessionStartMs(race);
+  const elapsed = startMs == null ? null : Math.max(0, nowMs - startMs);
+  if (elapsed != null && elapsed < SHORT_ROUND_CONFIRM_MS) {
+    return `הסבב התחיל לפני ${Math.round(elapsed / 1000)} שניות בלבד. ` +
+      'המעריכים כנראה עוד לא סיימו לסמן. לסיים את הסבב בכל זאת?';
+  }
+  return 'לסיים את הסבב הנוכחי?';
+}
