@@ -12,7 +12,7 @@
 // לא עזר — הודעה ברורה עם כפתור, במקום "טוען" אינסופי. בלי קליטה לא עושים
 // דבר מלבד הודעה: טעינה מהשרת לא תעזור, והמטמון הוא מה שעובד אז.
 
-export const LOAD_WATCHDOG_MS = 7000;
+export const LOAD_WATCHDOG_MS = 9000;
 const MEMORY_CACHE_KEY = 'gibush-firestore-memory';
 
 export function memoryCacheRequested(storage = globalThis.sessionStorage) {
