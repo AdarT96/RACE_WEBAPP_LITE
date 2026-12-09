@@ -1212,6 +1212,7 @@
   import { staffAssignmentChange } from "./js/staff-assignment.js";
   import { createForegroundGate, markLoad } from "./js/load-priority.js";
   import { openFirestore, signOutAndClearCache, getDocPatiently } from "./js/firestore-cache.js";
+  import { startLoadWatchdog } from "./js/load-watchdog.js";
   import { mountMessageCenter } from "./js/message-center.js";
   import { activeEventIdFromPointer } from "./js/messages-model.js";
   import { showToast } from "./js/toast.js";
@@ -1233,6 +1234,8 @@
   // מטמון כל הצוותים למנהל, עדכוני מועמדים) מתחילים רק אחרי שהסבב הוצג.
   // כתיבות לא עוברות בשער הזה.
   const foreground = createForegroundGate();
+  // מסך שנתקע על "טוען" (מטמון מקומי שלא עונה) נטען שוב ישירות מהשרת
+  const loadWatchdog = startLoadWatchdog();
 
   // ═════════ Global state ═════════
   let currentUser = null;
@@ -2185,6 +2188,7 @@
   }
 
   function showBlockingWarn(msg) {
+    loadWatchdog.done();
     document.getElementById('idle-panel').style.display = '';
     document.getElementById('idle-warn').style.display = '';
     document.getElementById('idle-warn').textContent = '⚠️ ' + msg;
@@ -2194,6 +2198,7 @@
   }
 
   function renderIdlePlaceholder(hint) {
+    loadWatchdog.done();
     document.getElementById('idle-panel').style.display = '';
     document.getElementById('idle-warn').style.display = 'none';
     hideAllSessionControls();
@@ -2709,6 +2714,7 @@
   }
 
   function roundShown() {
+    loadWatchdog.done();
     if (foreground.released) return;
     markLoad('round rendered');
     foreground.release();

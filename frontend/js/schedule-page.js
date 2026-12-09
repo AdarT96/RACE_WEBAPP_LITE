@@ -21,6 +21,7 @@ import {
 import { resolveActiveUserContext } from './active-user-context.js';
 import { createForegroundGate, markLoad } from './load-priority.js';
 import { openFirestore, signOutAndClearCache, getDocPatiently } from './firestore-cache.js';
+import { startLoadWatchdog } from './load-watchdog.js';
 import { mountMessageCenter } from './message-center.js';
 import { activeEventIdFromPointer } from './messages-model.js';
 import { createFormationCatalogRepository, browserCatalogDefaults } from './formation-catalog-repository.js';
@@ -64,12 +65,18 @@ for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
 }
 // הלו״ז הוא מה שהמשתמש פתח. היסטוריית הגרסאות נטענת אחריו.
 const foreground = createForegroundGate();
+// לו״ז שנתקע על "טוען" (מטמון מקומי שלא עונה) נטען שוב ישירות מהשרת
+const loadWatchdog = startLoadWatchdog();
 
 const escapeHtml = value => String(value ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const pad2 = value => String(Number(value)).padStart(2, '0');
 
 function showBlocking(message) {
+  loadWatchdog.done();
+  // הכותרת לא נשארת על "טוען…" כשמוצגת הודעה במקום הלו״ז
+  const subtitle = document.getElementById('schedule-subtitle');
+  if (subtitle?.textContent.startsWith('טוען')) subtitle.textContent = '';
   pageBlocked = true;
   unsubscribeSchedule?.();
   unsubscribeRevisions?.();
@@ -732,6 +739,7 @@ function subscribeToSchedule() {
 }
 
 function scheduleShown() {
+  loadWatchdog.done();
   if (foreground.released) return;
   markLoad('schedule rendered');
   foreground.release();
