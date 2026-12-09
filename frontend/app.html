@@ -47,10 +47,9 @@
     }
     .status-cell .lbl { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
     #hdr-progress { direction: rtl; }
-    /* תחנה כללית — בלי סבבים: אין מספר סבב ואין שעון סבב (applyGeneralStationMode) */
+    /* תחנה בלי סבבים: מסתירים מספר סבב בלבד; שעון התחנה נשאר גלוי למעקב מפק״צ */
     body.general-station .status-cell.round-only,
-    body.general-station #sticky-round,
-    body.general-station #sticky-time { display: none; }
+    body.general-station #sticky-round { display: none; }
     .sync-all-result {
       margin: 8px auto 0; max-width: 640px; padding: 8px 12px; border-radius: 8px;
       font-size: 13px; text-align: center; background: var(--surface); border: 1px solid var(--border);
@@ -792,9 +791,9 @@
         <div class="val" id="hdr-progress">—</div>
         <div class="lbl">התקדמות</div>
       </div>
-      <div class="status-cell round-only">
+      <div class="status-cell">
         <div class="val" id="hdr-time">00:00.00</div>
-        <div class="lbl">זמן מתחילת הסבב</div>
+        <div class="lbl" id="hdr-time-lbl">זמן מתחילת הסבב</div>
       </div>
     </div>
     <div id="round-nav" class="round-nav" style="display:none" aria-label="ניווט בין סבבים" data-collapsible-keep>
@@ -1533,11 +1532,12 @@
   }
 
   function stationMeasureSummary(st) {
-    if (isGeneralStationType(st)) return 'כללי · הערכה בלי סבבים';
     if (!st || st.measure === 'none') return 'הערכה איכותנית';
+    if (st.measure === 'general') return 'כללי · הערכה בלי סבבים';
     if (st.measure === 'place') return 'סימון סדר הגעה';
     const label = st.measureLabel || 'מספר חזרות';
-    return usesManualMeasure(st) ? `${label} · הזנה ידנית` : `${label} · ספירה בלחיצה`;
+    const input = usesManualMeasure(st) ? 'הזנה ידנית' : 'ספירה בלחיצה';
+    return st.rounds === false ? `${label} · ${input} · בלי סבבים` : `${label} · ${input}`;
   }
 
   function renderStationOverview(st, teamData) {
@@ -2080,17 +2080,28 @@
 
   function renderRaceSessionControls(nowMs = serverNowMs()) {
     hideAllSessionControls();
-    if (!canControlSession() || !currentRace || currentRace.id !== latestRace?.id) return;
-
-    const running = isSessionEffectivelyRunning(currentRace, nowMs);
+    if (!canControlSession()) return;
+    const general = isGeneralStation();
     const endBtn = document.getElementById('end-btn');
     const newRoundBtn = document.getElementById('new-round-btn');
-    if (running) {
-      endBtn.hidden = false;
+    if (!latestRace) {
+      const teamData = teamsCache[selectedTeam] || {};
+      if (!(teamData.participants || []).length) return;
+      newRoundBtn.hidden = false;
+      newRoundBtn.textContent = general ? '▶ התחל תחנה' : '▶ התחל סבב 1';
       return;
     }
+    if (!general && currentRace && currentRace.id !== latestRace.id) return;
+
+    const running = isSessionEffectivelyRunning(latestRace, nowMs);
+    if (running) {
+      endBtn.hidden = false;
+      endBtn.textContent = general ? '⏹ עצור תחנה' : '⏹ עצור סבב';
+      return;
+    }
+    if (general) return;
     newRoundBtn.hidden = false;
-    newRoundBtn.textContent = '▶ התחל סבב ' + ((Number(currentRace.round) || 1) + 1);
+    newRoundBtn.textContent = '▶ התחל סבב ' + ((Number(latestRace.round) || 1) + 1);
   }
 
   function collapsibleStorageKey(id) { return `lite:section:${id}`; }
@@ -2115,15 +2126,16 @@
     const tabs = document.getElementById('round-tabs');
     tabs.addEventListener('keydown', async (event) => {
       if (!canEvaluate() || !supportsRoundTabs()) return;
+      const realRaces = realRacesForContext();
       let target = null;
       if (event.key === 'ArrowRight') {
-        const index = racesForContext.findIndex(r => r.id === currentRaceId);
-        target = racesForContext[index - 1];
+        const index = realRaces.findIndex(r => r.id === currentRaceId);
+        target = realRaces[index - 1];
       } else if (event.key === 'ArrowLeft') {
-        const index = racesForContext.findIndex(r => r.id === currentRaceId);
-        target = racesForContext[index + 1];
+        const index = realRaces.findIndex(r => r.id === currentRaceId);
+        target = realRaces[index + 1];
       } else if (event.key === 'Home') {
-        target = racesForContext[0];
+        target = realRaces[0];
       } else if (event.key === 'End') {
         target = latestRace;
       } else {
@@ -2572,6 +2584,11 @@
     document.body.classList.toggle('general-station', general);
     const kicker = document.getElementById('station-notes-kicker');
     if (kicker) kicker.textContent = general ? 'לכל התחנה' : 'לכל סבבי התחנה';
+    setText('hdr-time-lbl', general ? 'זמן מתחילת התחנה' : 'זמן מתחילת הסבב');
+  }
+
+  function realRacesForContext() {
+    return racesForContext.filter(race => !isGeneralStationRace(race));
   }
 
   function loadCurrentSession() {
@@ -2608,8 +2625,8 @@
       const followLatestUntilConfirmed = !roundChosenByUser && !initialRoundConfirmed;
       if (!snap.metadata.fromCache) initialRoundConfirmed = true;
       if (metadataOnly) {
-        // השרת אישר שאין סבבים — מחליפים את "טוען" ב"ממתין למפק״צ".
-        if (!latestRace && !snap.metadata.fromCache && !isGeneralStation()) renderIdleForNextRound(1);
+        // השרת אישר שאין סבבים — מעדכנים תצוגת המתנה (למפק״צ בלבד; מעריך כבר פתוח להערכה).
+        if (!latestRace && !snap.metadata.fromCache && !canEvaluate()) renderIdleForNextRound(1);
         return;
       }
       const previousLatestId = latestRace?.id || null;
@@ -2617,24 +2634,36 @@
       const list = [];
       snap.forEach(d => list.push({ id: d.id, ...d.data() }));
       list.sort((a, b) => Number(a.round || 0) - Number(b.round || 0) || a.id.localeCompare(b.id));
+      const virtualStation = generalStationRace({
+        eventId: activeFormationEvent.id, team: selectedTeam, station: selectedStation,
+        participantIds: activeTeamParticipantsFor(selectedTeam)
+      });
+      latestRace = list.length ? list[list.length - 1] : null;
       if (isGeneralStation()) {
-        showGeneralStation(list);
+        showGeneralStation(list, virtualStation);
         roundShown();
         return;
       }
-      racesForContext = list;
-      latestRace = list.length ? list[list.length - 1] : null;
+      racesForContext = [virtualStation, ...list];
 
       if (!latestRace) {
         detachEvaluatorArrivalSubscription();
+        if (canEvaluate()) {
+          // מעריך/מנהל יכולים להעריך מיד גם לפני שהמפק״צ התחיל את התחנה
+          if (currentRaceId !== virtualStation.id) { stationNoteSelectedPid = null; localReps = {}; }
+          currentRace = virtualStation;
+          currentRaceId = virtualStation.id;
+          subscribeToStationAssessments();
+          renderRoundNavigation();
+          renderRace();
+          roundShown();
+          return;
+        }
         detachStationAssessmentSubscriptions();
         currentRace = null;
         currentRaceId = null;
         renderRoundNavigation();
         renderIdleForNextRound(1);
-        // רשימה ריקה מהמטמון בתחנה שלא נפתחה במכשיר הזה אינה "עוד לא התחיל": בקליטה חלשה
-        // הסבב יכול כבר לרוץ. עד שהשרת עונה, מעריך רואה "טוען" ולא "ממתין למפק״צ".
-        if (snap.metadata.fromCache && !canControlSession()) setText('idle-hint', 'טוען את מצב התחנה…');
         roundShown();
         return;
       }
@@ -2704,13 +2733,14 @@
 
   window.selectViewedRound = async (raceId) => {
     if (!canEvaluate() || !supportsRoundTabs()) return;
-    if (!racesForContext.some(r => r.id === raceId) || raceId === currentRaceId) return;
+    const realRaces = realRacesForContext();
+    if (!realRaces.some(r => r.id === raceId) || raceId === currentRaceId) return;
     roundChosenByUser = true;
     const request = ++roundSelectionRequest;
     const generation = raceQueryGeneration;
     await commitPendingReps();
     if (generation !== raceQueryGeneration || request !== roundSelectionRequest) return;
-    const race = racesForContext.find(r => r.id === raceId);
+    const race = realRaces.find(r => r.id === raceId);
     if (!race) return;
     clearArrivalDrag();
     currentRace = race;
@@ -2724,8 +2754,9 @@
 
   window.moveViewedRound = async (delta) => {
     if (!canEvaluate() || !supportsRoundTabs() || !currentRaceId) return;
-    const index = racesForContext.findIndex(r => r.id === currentRaceId);
-    const target = racesForContext[index + Number(delta)];
+    const realRaces = realRacesForContext();
+    const index = realRaces.findIndex(r => r.id === currentRaceId);
+    const target = realRaces[index + Number(delta)];
     if (target) await window.selectViewedRound(target.id);
   };
 
@@ -2736,7 +2767,8 @@
   function renderRoundNavigation() {
     const nav = document.getElementById('round-nav');
     const tabs = document.getElementById('round-tabs');
-    const show = supportsRoundTabs() && racesForContext.length > 0;
+    const realRaces = realRacesForContext();
+    const show = supportsRoundTabs() && realRaces.length > 0;
     nav.style.display = show ? '' : 'none';
     if (!show) {
       tabs.innerHTML = '';
@@ -2747,7 +2779,7 @@
     }
 
     const nowMs = serverNowMs();
-    const html = racesForContext.map(race => {
+    const html = realRaces.map(race => {
       const selected = race.id === currentRaceId;
       const running = isSessionEffectivelyRunning(race, nowMs);
       const elapsedMs = effectiveSessionElapsedMs(race, nowMs);
@@ -2767,10 +2799,10 @@
       roundNavigationSignature = html;
     }
 
-    const index = racesForContext.findIndex(r => r.id === currentRaceId);
+    const index = realRaces.findIndex(r => r.id === currentRaceId);
     const canBrowse = canEvaluate() && !isOperator();
     document.getElementById('round-older-btn').disabled = !canBrowse || index <= 0;
-    document.getElementById('round-newer-btn').disabled = !canBrowse || index < 0 || index >= racesForContext.length - 1;
+    document.getElementById('round-newer-btn').disabled = !canBrowse || index < 0 || index >= realRaces.length - 1;
 
     if (roundNavigationSelectedId !== currentRaceId) {
       roundNavigationSelectedId = currentRaceId;
@@ -2891,57 +2923,113 @@
       roster.map(participantId => normalizeCandidateRecord(known.get(String(participantId)) || null, { team, participantId })));
   }
 
-  function showGeneralStation(realRaces) {
+  function showGeneralStation(realRaces, virtualStation = null) {
     // אין בתחנה כללית סבב שמקפיא רשימה, ולכן מועמד שנשר (הדחה/פרישה שאושרה) יורד מהרשת
     // מיד; הערכה שכבר נשמרה לו נשארת ומסונכרנת כרגיל.
-    const general = generalStationRace({
+    const general = virtualStation || generalStationRace({
       eventId: activeFormationEvent.id, team: selectedTeam, station: selectedStation,
       participantIds: activeTeamParticipantsFor(selectedTeam)
     });
     detachEvaluatorArrivalSubscription();
     if (currentRaceId !== general.id) { stationNoteSelectedPid = null; localReps = {}; }
     racesForContext = [general, ...realRaces];
-    latestRace = null;
+    latestRace = realRaces.length ? realRaces[realRaces.length - 1] : null;
     currentRace = general;
     currentRaceId = general.id;
     subscribeToStationAssessments();
     renderRace();
   }
 
+  function renderRepsTapGrid(participants, repsByPid, st) {
+    const grid = document.getElementById('participants-grid');
+    const gridCount = document.getElementById('grid-count');
+    const gridEmpty = document.getElementById('grid-empty');
+    const gridTitle = document.getElementById('grid-title');
+    sizeParticipantGrid(grid, participants.length);
+    setText('grid-kicker', 'פעולה בזמן אמת');
+    gridTitle.textContent = '🔢 ספירת ' + (st.measureLabel || 'חזרות');
+    setText('grid-instruction', 'כל לחיצה מוסיפה 1. המספר נשמר אוטומטית.');
+    const allSorted = stableParticipantGridItems(participants);
+    grid.innerHTML = allSorted.map(({ id }) => {
+      const c = (localReps[id] != null) ? localReps[id] : Number(repsByPid[id] || 0);
+      return `<button class="participant-btn reps-btn" data-pid="${escHtml(id)}"
+                      aria-label="הוסף אחד למשתתף ${escHtml(id)}" onclick="incrementReps('${escHtml(id)}')">
+        <span class="reps-pid">${escHtml(id)}</span><span class="reps-count">${c}</span>
+      </button>`;
+    }).join('');
+    delete grid.dataset.arrivalLayout;
+    gridCount.textContent = allSorted.length + ' משתתפים';
+    gridEmpty.textContent = 'אין משתתפים להצגה.';
+    gridEmpty.style.display = allSorted.length === 0 ? '' : 'none';
+    document.getElementById('grid-section').style.display = '';
+  }
+
   function renderGeneralStation() {
     const teamData = teamsCache[selectedTeam] || {};
-    stopSessionTimer();
+    const st = currentStationType();
+    const roundless = isGeneralStation();
+    const isReps = st?.measure === 'reps';
+    const nowMs = serverNowMs();
+    const opRunning = isSessionEffectivelyRunning(latestRace, nowMs);
+    const opExpired = isSessionExpired(latestRace, nowMs);
     applyRoleVisibility();
     renderRoundNavigation();
-    renderStationOverview(currentStationType(), teamData);
+    renderStationOverview(st, teamData);
     setText('hdr-round', '—');
-    setText('hdr-status', '📝 כללי');
-    renderStickyRound('—', 'כללי · בלי סבבים');
-    setText('hdr-time', '—');
-    setText('sticky-time', '—');
-    hideAllSessionControls();
+    const statusLabel = latestRace
+      ? (opRunning ? '🟢 פעיל' : (opExpired ? `⏱ תקרת ${DEFAULT_SESSION_LIMIT_SECONDS / 60} דק׳` : '🔴 הסתיימה'))
+      : (roundless ? (isReps ? '🔢 פתוח לספירה והערכה' : '📝 פתוח להערכה') : '⏳ ממתין למפק״צ · פתוח להערכה');
+    setText('hdr-status', statusLabel);
+    renderStickyRound('—', statusLabel);
     const compare = document.querySelector('button[onclick="openCompareChart()"]');
     if (compare) compare.hidden = true;
+
     if (!canEvaluate()) {
       setText('hdr-progress', '—');
-      renderIdlePlaceholder('תחנה כללית — אין סבבים להפעלה. המעריכים מעריכים את המשתתפים ישירות.');
+      if (!latestRace) {
+        renderIdleForNextRound(1);
+        return;
+      }
+      document.getElementById('idle-panel').style.display = 'none';
+      document.getElementById('race-panel').style.display = '';
+      document.getElementById('grid-section').style.display = 'none';
+      document.getElementById('finished-section').style.display = 'none';
+      document.getElementById('finished-list').replaceChildren();
+      renderRaceSessionControls(nowMs);
+      if (opRunning) startSessionTimer();
+      else { stopSessionTimer(); updateSessionTimerDisplay(); }
       return;
     }
+
     document.getElementById('idle-panel').style.display = 'none';
     document.getElementById('race-panel').style.display = '';
-    document.getElementById('grid-section').style.display = 'none';
+    const participants = participantIdsForRace(currentRace);
+    const repsByPid = {};
+    if (roundless && isReps) {
+      participants.forEach(participantId => {
+        const measurement = currentAssessmentEntry(participantId).measurement;
+        if (measurement != null) repsByPid[String(participantId)] = measurement;
+      });
+    }
+    if (roundless && usesTapCounter(st)) {
+      renderRepsTapGrid(participants, repsByPid, st);
+    } else {
+      document.getElementById('grid-section').style.display = 'none';
+    }
     document.getElementById('finished-section').style.display = 'none';
     document.getElementById('finished-list').replaceChildren();
     if (localStorage.getItem(collapsibleStorageKey('station-notes-section')) == null) {
       openCollapsibleSection('station-notes-section');
     }
-    const participants = participantIdsForRace(currentRace);
     const evaluated = participants.filter(pid => {
       const entry = currentAssessmentEntry(pid);
-      return Object.keys(entry.scores).length > 0 || entry.comments.length > 0;
+      return Object.keys(entry.scores).length > 0 || entry.comments.length > 0 || entry.measurement != null;
     }).length;
     setText('hdr-progress', `${evaluated} מתוך ${participants.length}`);
     renderStationNotesSection();
+    renderRaceSessionControls(nowMs);
+    if (opRunning) startSessionTimer();
+    else { stopSessionTimer(); updateSessionTimerDisplay(); }
   }
 
   function renderRace() {
@@ -2997,22 +3085,7 @@
     const isLiveViewedRound = currentRace.id === latestRace?.id && effectivelyRunning;
     if (canEvaluate() && isLiveViewedRound && usesTapCounter(st)) {
       // ספירת חזרות: הקשה על משתתף מוסיפה 1, והמונה מוצג על הכפתור
-      setText('grid-kicker', 'פעולה בזמן אמת');
-      gridTitle.textContent = '🔢 ספירת ' + (st.measureLabel || 'חזרות');
-      setText('grid-instruction', 'כל לחיצה מוסיפה 1. המספר נשמר אוטומטית.');
-      const allSorted = stableParticipantGridItems(participants);
-      grid.innerHTML = allSorted.map(({ id }) => {
-        const c = (localReps[id] != null) ? localReps[id] : Number(repsByPid[id] || 0);
-        return `<button class="participant-btn reps-btn" data-pid="${escHtml(id)}"
-                        aria-label="הוסף אחד למשתתף ${escHtml(id)}" onclick="incrementReps('${escHtml(id)}')">
-          <span class="reps-pid">${escHtml(id)}</span><span class="reps-count">${c}</span>
-        </button>`;
-      }).join('');
-      delete grid.dataset.arrivalLayout;
-      gridCount.textContent = allSorted.length + ' משתתפים';
-      gridEmpty.textContent = 'אין משתתפים להצגה.';
-      gridEmpty.style.display = allSorted.length === 0 ? '' : 'none';
-      document.getElementById('grid-section').style.display = '';
+      renderRepsTapGrid(participants, repsByPid, st);
     } else if (canEvaluate() && supportsRoundTabs() && measure === 'place') {
       setText('grid-kicker', effectivelyRunning ? 'סימון בזמן אמת' : 'השלמה ותיקון');
       gridTitle.textContent = effectivelyRunning
@@ -3075,7 +3148,8 @@
     observedLatestRaceId = latestRace?.id || null;
     observedLatestWasRunning = isSessionEffectivelyRunning(latestRace);
     updateSessionTimerDisplay();
-    if (isSessionEffectivelyRunning(currentRace) || isSessionEffectivelyRunning(latestRace)) {
+    const timerRace = isGeneralStationRace(currentRace) ? latestRace : currentRace;
+    if (isSessionEffectivelyRunning(timerRace) || isSessionEffectivelyRunning(latestRace)) {
       // 100ms: המאיות עדיין זזות בעין, בחצי מהעבודה — חשוב בטלפונים חלשים
       timerInterval = setInterval(updateSessionTimerDisplay, 100);
     }
@@ -3084,9 +3158,14 @@
     if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
   }
   function updateSessionTimerDisplay() {
-    if (!currentRace) { setText('hdr-time', '00:00.00'); setText('sticky-time', '00:00.00'); return; }
+    const timerRace = isGeneralStationRace(currentRace) ? latestRace : currentRace;
+    if (!timerRace) {
+      setText('hdr-time', '—');
+      setText('sticky-time', '—');
+      return;
+    }
     const nowMs = serverNowMs();
-    const elapsedMs = effectiveSessionElapsedMs(currentRace, nowMs);
+    const elapsedMs = effectiveSessionElapsedMs(timerRace, nowMs);
     const elapsed = elapsedMs == null ? '00:00.00' : formatMMSS(elapsedMs);
     setText('hdr-time', elapsed);
     setText('sticky-time', elapsed);
@@ -3144,12 +3223,13 @@
     const participants = Array.isArray(teamData.participants) ? teamData.participants : [];
     const st = currentStationType();
 
+    const general = isGeneralStation();
     stopSessionTimer();
     renderStationOverview(st, teamData);
-    setText('hdr-round', '#' + nextRound);
-    setText('hdr-status', '— טרם התחיל');
-    renderStickyRound(nextRound, 'טרם התחיל');
-    setText('hdr-progress', '0 מתוך ' + participants.length);
+    setText('hdr-round', general ? '—' : '#' + nextRound);
+    setText('hdr-status', '— טרם התחילה');
+    renderStickyRound(general ? '—' : nextRound, 'טרם התחילה');
+    setText('hdr-progress', canEvaluate() ? ('0 מתוך ' + participants.length) : '—');
     setText('hdr-time', '00:00.00');
     setText('sticky-time', '00:00.00');
 
@@ -3166,7 +3246,7 @@
       hideAllSessionControls();
       const startBtn = document.getElementById('start-btn');
       startBtn.hidden = false;
-      startBtn.textContent = '▶ התחל סבב ' + nextRound;
+      startBtn.textContent = general ? '▶ התחל תחנה' : '▶ התחל סבב ' + nextRound;
     } else {
       hideAllSessionControls();
     }
@@ -3190,6 +3270,7 @@
       showToast('אין משתתפים לצוות זה', 'error'); return;
     }
     if (isSessionEffectivelyRunning(latestRace)) { showToast('כבר קיים סבב פעיל', 'error'); return; }
+    if (isGeneralStation() && latestRace) { showToast('התחנה כבר הופעלה', 'info'); return; }
     const expiredPreviousRace = latestRace?.status === 'running' && isSessionExpired(latestRace)
       ? latestRace
       : null;
@@ -3255,7 +3336,7 @@
         if (!previousRaceRef || !isPermissionDenied(error)) throw error;
         await commitStart(false);
       }
-      showToast('סבב ' + nextRound + ' התחיל', 'success');
+      showToast(isGeneralStation() ? 'התחנה התחילה' : 'סבב ' + nextRound + ' התחיל', 'success');
       verifyStartedRoundInBackground(raceRef, activeFormationEvent.id, selectedTeam, participants);
     } catch (e) {
       showToast('שגיאה בהתחלת סבב: ' + (isPermissionDenied(e)
@@ -3535,7 +3616,7 @@
       queueExpiredSessionFinalization(latestRace);
       return;
     }
-    if (!confirm(stopConfirmationText(latestRace))) return;
+    if (!confirm(isGeneralStation() ? 'לסיים את התחנה?' : stopConfirmationText(latestRace))) return;
     if (navigator.onLine === false) {
       showToast('אין קליטה — לא ניתן לסיים סבב. נסה שוב כשתחזור קליטה.', 'error');
       return;
@@ -3555,7 +3636,7 @@
         endedBy: currentUser.uid,
         endedReason: 'manual'
       });
-      showToast(endingRound ? `סבב ${endingRound} הסתיים` : 'הסבב הסתיים', 'info');
+      showToast(isGeneralStation() ? 'התחנה הסתיימה' : (endingRound ? `סבב ${endingRound} הסתיים` : 'הסבב הסתיים'), 'info');
     } catch (e) {
       showToast('שגיאה בסיום סבב: ' + (isPermissionDenied(e)
         ? 'הסבב כבר הסתיים במכשיר אחר.' : errorText(e)), 'error');
@@ -3690,8 +3771,11 @@
   // הקשה מוסיפה 1 למונה המקומי (פידבק מיידי), והשמירה ל-Firestore מקובצת
   // כדי לא לאבד הקשות מהירות (read-modify-write אחד לכל הצבירה).
   window.incrementReps = (pid) => {
-    if (!canEvaluate() || !currentRace || currentRace.id !== latestRace?.id ||
-        !isSessionEffectivelyRunning(currentRace)) {
+    const roundless = isGeneralStation() && isGeneralStationRace(currentRace);
+    const canTap = roundless
+      ? usesTapCounter(currentStationType())
+      : (currentRace && currentRace.id === latestRace?.id && isSessionEffectivelyRunning(currentRace));
+    if (!canEvaluate() || !currentRace || !canTap) {
       showToast('אין סבב פעיל', 'error'); return;
     }
     pid = String(pid);
@@ -3702,9 +3786,11 @@
     const racePending = pendingRepsByRace[currentRaceId] || {};
     racePending[pid] = Number(racePending[pid] || 0) + 1;
     pendingRepsByRace[currentRaceId] = racePending;
-    const raceTimes = pendingRepTimesByRace[currentRaceId] || {};
-    (raceTimes[pid] = raceTimes[pid] || []).push(serverNowMs());
-    pendingRepTimesByRace[currentRaceId] = raceTimes;
+    if (!roundless) {
+      const raceTimes = pendingRepTimesByRace[currentRaceId] || {};
+      (raceTimes[pid] = raceTimes[pid] || []).push(serverNowMs());
+      pendingRepTimesByRace[currentRaceId] = raceTimes;
+    }
     const el = document.querySelector(`.reps-btn[data-pid="${pid}"] .reps-count`);
     if (el) el.textContent = String(localReps[pid]);
     scheduleRepsSave();
@@ -3774,9 +3860,13 @@
     const val = entry?.measurement != null ? entry.measurement : '';
     const label = st.measureLabel || 'מספר חזרות';
     const manual = usesManualMeasure(st);
+    const roundless = isGeneralStation();
+    const awaitingStart = !roundless && isGeneralStationRace(currentRace);
     const activeTapRound = currentRace?.id === latestRace?.id && isSessionEffectivelyRunning(currentRace);
-    const canEditMeasure = canEvaluate() && Boolean(currentRace);
-    const hint = manual ? 'הזן את התוצאה הסופית. השמירה מתבצעת ביציאה מהשדה.'
+    const canEditMeasure = canEvaluate() && Boolean(currentRace) && !awaitingStart;
+    const hint = awaitingStart ? 'הזנת מדידה תיפתח כשהמפק״צ יתחיל את התחנה — ציונים והערות זמינים כבר עכשיו.'
+      : manual ? 'הזן את התוצאה הסופית. השמירה מתבצעת ביציאה מהשדה.'
+      : roundless ? 'ניתן לתקן ידנית בכל עת.'
       : activeTapRound ? 'ניתן לתקן ידנית בזמן שהסבב פעיל.'
       : 'הסבב הסתיים — עדיין אפשר לתקן ידנית. זמני החזרות יישארו, ובגיליון יסומן שהם לא תואמים לספירה.';
     box.style.display = '';
@@ -3788,7 +3878,7 @@
                class="form-input"
                ${canEditMeasure ? '' : 'disabled'}>
         <span class="hint">${hint}</span>
-        ${!manual && entry?.measurementManual ? '<span class="hint measure-manual-note">⚠ הספירה תוקנה ידנית — זמני החזרות לא תואמים לה בהכרח.</span>' : ''}
+        ${!manual && !roundless && entry?.measurementManual ? '<span class="hint measure-manual-note">⚠ הספירה תוקנה ידנית — זמני החזרות לא תואמים לה בהכרח.</span>' : ''}
       </div>`;
   }
 
@@ -4326,9 +4416,7 @@
     const snap = await getDocs(q);
     const list = [];
     snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-    if (isGeneralStation()) {
-      list.push(generalStationRace({ eventId: activeFormationEvent.id, team: selectedTeam, station: selectedStation }));
-    }
+    list.push(generalStationRace({ eventId: activeFormationEvent.id, team: selectedTeam, station: selectedStation }));
     return list;
   }
 
@@ -5271,7 +5359,7 @@
                  onchange="setCandidateMeasurement('${escHtml(round.raceId)}',this.value)"></label>`;
       }
       return `<article class="candidate-round-card">
-        <div class="candidate-round-head"><strong>סבב ${round.round}</strong><div>${result}</div></div>
+        <div class="candidate-round-head"><strong>${round.round > 0 ? 'סבב ' + round.round : 'ללא סבבים'}</strong><div>${result}</div></div>
       </article>`;
     }).join('');
 
@@ -5540,7 +5628,7 @@
 
     // Load all races for team+station (all rounds)
     try {
-      compareChartAllRaces = await gatherRacesForCurrentContext();
+      compareChartAllRaces = (await gatherRacesForCurrentContext()).filter(race => !isGeneralStationRace(race));
       compareChartArrivalByRace = repsStation ? new Map() : await gatherEvaluatorArrivalsForRaces(compareChartAllRaces);
       compareChartReps = repsStation ? await loadRepetitionComparison(compareChartAllRaces) : null;
     } catch (e) {

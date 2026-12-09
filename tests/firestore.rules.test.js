@@ -20,6 +20,7 @@ import { createMessagesRepository } from './helpers/messages-repository.js';
 import { createEvaluationRepository } from './helpers/evaluation-repository.js';
 import { createIntakeRepository, IntakeMoveBlockedError } from './helpers/intake-repository.js';
 import { candidateRowsFromMatrix, buildCandidateRosterImport } from '../frontend/js/candidate-roster-import.js';
+import { generalStationRaceId } from '../frontend/js/evaluation-model.js';
 
 const PROJECT_ID = 'demo-race-webapp-lite';
 const catalogDefaults = { order:['crawls'], types:{ crawls:{name:'זחילות', measure:'reps', params:[
@@ -2298,6 +2299,19 @@ test('general station: an evaluator keeps one private evaluation per own-team st
   await assertFails(getDoc(stationEvaluationRef(userDb('operator1'), '01_08_evaluator1')));
   await assertFails(getDoc(stationEvaluationRef(userDb('formation1'), '01_08_evaluator1')));
   await assertSucceeds(getDocs(collection(userDb('admin1'), 'events', 'event-1', 'stationEvaluations')));
+
+  // round-less reps station (e.g. jerrycans): evaluator increments counts directly on stationEvaluations
+  const errors = [];
+  const repo = createEvaluationRepository(own, { uid: 'evaluator1' }, { onWriteError: e => errors.push(e) });
+  const jerrycansId = generalStationRaceId('event-1', '01', '01');
+  await repo.addRepetitions(jerrycansId, { '100': 2 });
+  await waitForPendingWrites(own);
+  await repo.addRepetitions(jerrycansId, { '100': 3, '101': 1 });
+  await waitForPendingWrites(own);
+  assert.deepEqual(errors, []);
+  const saved = await repo.get(jerrycansId);
+  assert.equal(saved.entries['100'].measurement, 5);
+  assert.equal(saved.entries['101'].measurement, 1);
 });
 
 test('general station: id, team, owner and shape are enforced', async () => {

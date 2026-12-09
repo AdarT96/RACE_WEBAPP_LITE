@@ -125,13 +125,15 @@ test('arrival rerenders do not rebuild or scroll tabs; new rounds render without
     supportsRoundTabs:()=>true, canEvaluate:()=>true,isOperator:()=>false,
     isSessionEffectivelyRunning:()=>false,isSessionExpired:()=>false,serverNowMs:()=>Date.now(),
     effectiveSessionElapsedMs:()=>null,formatMMSS:()=>'',
+    realRacesForContext:()=>context.racesForContext.filter(race=>!String(race?.id||'').startsWith('general~')),
     roundNavigationSignature:'',roundNavigationSelectedId:null,
-    currentRaceId:'r1',racesForContext:[{id:'r1',round:1}]
+    currentRaceId:'r1',racesForContext:[{id:'general~ev1~01~04',round:0},{id:'r1',round:1}]
   });
   vm.runInContext(extract('  function renderRoundNavigation()', '  // ═════════ Rendering'),context);
   context.renderRoundNavigation();
   context.renderRoundNavigation();
   assert.equal(builds,1); assert.equal(scrolls,1);
+  assert.doesNotMatch(html,/general~ev1~01~04/);
   context.racesForContext.push({id:'r2',round:2});
   context.renderRoundNavigation();
   assert.equal(builds,2); assert.equal(scrolls,1);

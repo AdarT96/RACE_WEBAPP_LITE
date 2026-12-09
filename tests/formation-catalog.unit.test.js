@@ -93,4 +93,20 @@ test('changes that would break collected data are refused', () => {
   assert.match(catalogUpgradeIssues(current, bump(n => { n.types.sprints.params = []; })).join(), /הוסר/);
   assert.match(catalogUpgradeIssues(current, bump(n => { n.order = [...n.order].reverse(); })).join(), /סדר/);
   assert.match(catalogUpgradeIssues(current, bump(n => { n.formationTypeId = 'oketz_boys'; })).join(), /סוג הגיבוש/);
+  assert.match(catalogUpgradeIssues(current, bump(n => { n.types.jerrycans.rounds = true; })).join(), /מצב הסבבים/);
+});
+
+test('dynamic fitness is general and jerrycans is round-less reps by default', () => {
+  const [boys, girls] = seedFormationCatalogs(baseline());
+  for (const catalog of [boys, girls]) {
+    assert.equal(catalog.types.dynamicFitness.measure, 'general');
+    assert.equal(catalog.types.jerrycans.measure, 'reps');
+    assert.equal(catalog.types.jerrycans.rounds, false);
+  }
+  const invalid = JSON.parse(JSON.stringify(boys));
+  invalid.types.sprints.rounds = false;
+  assert.throws(() => validateCatalog(invalid));
+  const invalidType = JSON.parse(JSON.stringify(boys));
+  invalidType.types.jerrycans.rounds = 'no';
+  assert.throws(() => validateCatalog(invalidType));
 });

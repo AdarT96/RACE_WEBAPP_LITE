@@ -5,7 +5,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js';
 import { isSessionEffectivelyRunning, serverNowMs } from './session-policy.js';
 import { measureClockOffset } from './clock-offset.js';
-import { EVALUATION_SCHEMA_VERSION } from './evaluation-model.js';
+import { EVALUATION_SCHEMA_VERSION, isGeneralStationType } from './evaluation-model.js';
 import {
   CANDIDATE_STATUSES, DROPOUT_REASONS, buildFormationDashboardSnapshot,
   clearanceStatusLabel, dropoutReasonLabel, searchFormationCandidates
@@ -232,10 +232,11 @@ function stationChangedRecently(teamRow, nowMs = serverNowMs()) {
   return nowMs - teamStations.get(teamRow.team).changedAt < STATION_NEW_MS;
 }
 
-// תחנה כללית אין בה סבבים — "טרם התחילה" היה מטעה
+// תחנה בלי סבבים ("כללית" או ספירה עם rounds: false) — "טרם התחילה" היה מטעה
 function teamStatusLabel(teamRow) {
-  if (teamRow.station && stationTypeOf(teamRow)?.measure === 'general' && teamRow.raceStatus === 'not_started') {
-    return 'כללית · בלי סבבים';
+  const st = teamRow.station ? stationTypeOf(teamRow) : null;
+  if (st && isGeneralStationType(st) && teamRow.raceStatus === 'not_started') {
+    return st.measure === 'reps' ? 'ספירה · בלי סבבים' : 'כללית · בלי סבבים';
   }
   return stationOperationalStatusLabel(teamRow.raceStatus);
 }
