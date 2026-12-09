@@ -20,6 +20,7 @@ import { createMessagesRepository } from './helpers/messages-repository.js';
 import { createEvaluationRepository } from './helpers/evaluation-repository.js';
 import { createIntakeRepository, IntakeMoveBlockedError } from './helpers/intake-repository.js';
 import { candidateRowsFromMatrix, buildCandidateRosterImport } from '../frontend/js/candidate-roster-import.js';
+import { generalStationRaceId } from '../frontend/js/evaluation-model.js';
 
 const PROJECT_ID = 'demo-race-webapp-lite';
 const catalogDefaults = { order:['crawls'], types:{ crawls:{name:'זחילות', measure:'reps', params:[
