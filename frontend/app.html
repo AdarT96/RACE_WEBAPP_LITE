@@ -489,6 +489,9 @@
     .eval-sheet-next { background: rgba(99,102,241,.18); color: var(--text); border: 1px solid var(--accent); }
     .eval-sheet-done { flex: 1.3 !important; background: var(--success, #16a34a); color: #fff; border: 0; }
     body.eval-sheet-open { overflow: hidden; }
+    /* הערכה מסכמת: רק בחירת הצוות/התחנה ומסך ההערכה המסכמת */
+    body.summary-mode #station-view > :not(#station-header-section):not(#summary-section) { display: none !important; }
+    body.summary-mode #station-header-section > :not(.station-header) { display: none !important; }
     body.outdoor-mode .eval-sheet { background: #eef1f7; }
     body.outdoor-mode .eval-sheet-foot { background: #fff; border-top-color: #cbd5e1; }
     body.outdoor-mode .eval-sheet-next { background: #e0e7ff; color: #1e1b4b; border-color: #000080; }
@@ -846,6 +849,9 @@
     </div>
 
   </div>
+
+  <!-- ══════════ הערכה מסכמת (נבחרת ב"תחנה" כ-📋 הערכה מסכמת) ══════════ -->
+  <div id="summary-section" class="section app-section section--evaluation" hidden></div>
 
   <div id="sticky-status" class="sticky-status" aria-label="סטטוס תחנה קבוע">
     <span id="sticky-station" class="station">—</span>
@@ -1256,6 +1262,10 @@
   import { createForegroundGate, markLoad } from "./js/load-priority.js";
   import { openFirestore, signOutAndClearCache, getDocPatiently } from "./js/firestore-cache.js";
   import { startLoadWatchdog } from "./js/load-watchdog.js";
+  import { createSummaryEvaluationRepository } from "./js/summary-evaluation-repository.js";
+  import { mountSummaryEvaluation } from "./js/summary-evaluation-ui.js";
+  import { buildSummarySheet } from "./js/summary-sheet-model.js";
+  import { createSheetHistory } from "./js/sheet-history.js";
   import { mountMessageCenter } from "./js/message-center.js";
   import { activeEventIdFromPointer } from "./js/messages-model.js";
   import { showToast } from "./js/toast.js";
@@ -2282,6 +2292,7 @@
       where('team', '==', teamNumber)
     ), snapshot => {
       candidatesByTeam.set(teamNumber, snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
+      if (summaryMode && selectedTeam === teamNumber) summaryUi?.refresh();
       if (candidateRoute() && candidateTeam() === teamNumber) renderCandidatePicker();
       // תחנה כללית פתוחה: מועמד שנשר עכשיו יורד מהרשת בלי רענון
       if (isGeneralStationRace(currentRace) && currentRace.team === teamNumber) {
@@ -2360,7 +2371,9 @@
     });
     sel.replaceChildren(...options.map(option => new Option(option.label, option.id)));
     if (hiddenCount) sel.appendChild(new Option(`עוד ${hiddenCount} תחנות שאינן בלו״ז…`, STATION_PICKER_MORE));
-    sel.value = selectedStation || '';
+    if (canSummarize()) sel.insertBefore(new Option('📋 הערכה מסכמת', SUMMARY_PICKER_VALUE), sel.firstChild);
+    else if (summaryMode) exitSummaryMode();
+    sel.value = summaryMode ? SUMMARY_PICKER_VALUE : (selectedStation || '');
   }
 
   // אותה אזהרה כמו בבחירה ידנית, גם כשהתחנה הגיעה מקישור ישיר או מהבחירה הקודמת.
@@ -2397,7 +2410,50 @@
     await loadCurrentSession();
   };
 
+  // ═════════ הערכה מסכמת ═════════
+  // מעריך ומפק״צ נותנים לכל מתגבש בצוות שלהם הערכה מסכמת (מידת התאמה לתפקיד).
+  // נבחרת ברשימת התחנות; התחנה האחרונה נשמרת וחוזרת כשבוחרים תחנה שוב.
+  const SUMMARY_PICKER_VALUE = '__summary__';
+  let summaryMode = false;
+  let summaryUi = null;
+  function canSummarize() {
+    return (isEvaluator() || isOperator()) && Boolean(selectedTeam) && activeFormationEvent?.status === 'active';
+  }
+  function summaryParticipants() {
+    const roster = (teamsCache[selectedTeam]?.participantIds || []).map(String);
+    const records = (candidatesByTeam.get(selectedTeam) || []).map(item => String(item.participantId || ''));
+    return [...new Set([...roster, ...records].filter(Boolean))];
+  }
+  function enterSummaryMode() {
+    if (!canSummarize()) return;
+    if (stationNoteSelectedPid) window.closeStationEvaluation();
+    summaryMode = true;
+    document.body.classList.add('summary-mode');
+    summaryUi ||= mountSummaryEvaluation(document.getElementById('summary-section'), {
+      repository: createSummaryEvaluationRepository(db, currentUser),
+      getEventId: () => activeFormationEvent?.id || '',
+      getTeam: () => selectedTeam,
+      getParticipants: summaryParticipants,
+      isWithdrawn: pid => (candidatesByTeam.get(selectedTeam) || [])
+        .some(item => String(item.participantId) === String(pid) && item.status === 'withdrawn'),
+      getFormationTypeId: () => activeFormationEvent?.formationTypeId || '',
+      showToast
+    });
+    summaryUi.show();
+    window.scrollTo({ top: 0 });
+  }
+  function exitSummaryMode() {
+    summaryMode = false;
+    document.body.classList.remove('summary-mode');
+    summaryUi?.hide();
+  }
+
   window.onStationChange = async (v) => {
+    if (v === SUMMARY_PICKER_VALUE) { enterSummaryMode(); return; }
+    if (summaryMode) {
+      exitSummaryMode();
+      if (v === selectedStation) { renderStationPicker(); await loadCurrentSession(); return; }
+    }
     if (v === STATION_PICKER_MORE) {
       // פותח את שאר הקטלוג לשינוי לא מתוכנן; הבחירה הנוכחית לא משתנה עד שבוחרים תחנה
       stationPickerShowAll = true;
@@ -3791,27 +3847,16 @@
 
   // חלון ההערכה: פתוח כל עוד יש משתתף נבחר. "חזור" של הטלפון סוגר את החלון
   // (רשומת היסטוריה אחת לחלון) ולא יוצא מהמסך.
-  let evalSheetHistoryPushed = false;
+  const evalSheetHistory = createSheetHistory({ key: 'evalSheet', onUserBack: () => window.closeStationEvaluation() });
   function setEvalSheetOpen(open) {
     const sheet = document.getElementById('sn-selected-area');
     const wasOpen = sheet.style.display !== 'none';
     sheet.style.display = open ? 'flex' : 'none';
     document.getElementById('sn-sheet-backdrop').hidden = !open;
     document.body.classList.toggle('eval-sheet-open', open);
-    if (open && !wasOpen && !evalSheetHistoryPushed) {
-      history.pushState({ ...(history.state || {}), evalSheet: true }, '');
-      evalSheetHistoryPushed = true;
-    }
-    if (!open && evalSheetHistoryPushed) {
-      evalSheetHistoryPushed = false;
-      if (history.state?.evalSheet) history.back();
-    }
+    if (open && !wasOpen) evalSheetHistory.opened(() => sheet.style.display !== 'none');
+    if (!open && wasOpen) evalSheetHistory.closed();
   }
-  window.addEventListener('popstate', () => {
-    if (!evalSheetHistoryPushed || history.state?.evalSheet) return;
-    evalSheetHistoryPushed = false;   // "חזור" כבר הוציא את הרשומה
-    window.closeStationEvaluation();
-  });
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && stationNoteSelectedPid) window.closeStationEvaluation();
   });
@@ -4739,11 +4784,22 @@
       const timing = syncTimingSuffix(filesMs, writeMs);
       const summary = `${teams.length} צוותים · ${races.length} סבבים · הערות ${noteRows.length}`;
 
+      // "סדין כולל" נבנה מחדש מאותם נתונים. כשל בו אינו מבטל את הסנכרון שכבר נכתב.
+      if (btn) btn.innerHTML = '⏳ בונה סדין כולל…';
+      let summaryNote = '', summaryLink = null;
+      try {
+        const result = await writeSummarySheet(stationRows);
+        summaryNote = ` · "סדין כולל" ${result.created ? 'נוצר' : 'עודכן'}`;
+        summaryLink = { url: result.url, label: 'פתח את "סדין כולל"' };
+      } catch (e) {
+        summaryNote = ` · "סדין כולל" לא עודכן: ${errorText(e)}`;
+      }
+
       if (problems.length === 0 && ok === allRows.length) {
-        reportSyncAllResult(`✓ סונכרן האירוע כולו — ${ok} רשומות (${summary})${timing}`, 'success');
+        reportSyncAllResult(`✓ סונכרן האירוע כולו — ${ok} רשומות (${summary})${summaryNote}${timing}`, 'success', summaryLink);
       } else {
         const detail = problems.map(p => `${p.message}${p.count > 1 ? ` (×${p.count})` : ''}`).join(' · ');
-        reportSyncAllResult(`סונכרנו ${ok}/${allRows.length} (${summary}) — ${detail}${timing}`, ok === 0 ? 'error' : 'info');
+        reportSyncAllResult(`סונכרנו ${ok}/${allRows.length} (${summary}) — ${detail}${summaryNote}${timing}`, ok === 0 ? 'error' : 'info', summaryLink);
         console.warn('[sync-all] problems:', problems);
       }
     } catch (e) {
@@ -4756,14 +4812,60 @@
 
   // תוצאת "סנכרן הכל" נשארת מתחת לכפתור עם שעת הסנכרון — ההודעה הקופצת לבדה
   // נעלמת אחרי כמה שניות (ומוחלפת בהודעה הבאה), ומנהל שהתרחק מהמסך לא ידע מה קרה.
-  function reportSyncAllResult(message, kind) {
+  function reportSyncAllResult(message, kind, link = null) {
     showToast(message, kind);
     const line = document.getElementById('sync-all-result');
     if (!line) return;
     const time = new Date().toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
     line.textContent = `סנכרון אחרון ${time}: ${message}`;
+    if (link?.url && /^https:\/\/docs\.google\.com\//.test(link.url)) {
+      const anchor = document.createElement('a');
+      anchor.href = link.url; anchor.target = '_blank'; anchor.rel = 'noopener';
+      anchor.textContent = ` · ${link.label}`;
+      line.appendChild(anchor);
+    }
     line.dataset.kind = kind;
     line.hidden = false;
+  }
+
+  // ═════════ "סדין כולל" ═════════
+  // כל התוצאות של האירוע בקובץ אחד ב-Drive, במבנה שהמערכת הקיימת קוראת:
+  // תחנות לפי הלו״ז, "מעריך 1/2/3" עם הציונים בכל תכונה, ובסוף ההערכה המסכמת.
+  // נבנה כאן מכל הנתונים (מנהל קורא את כולם) ונכתב ב-Apps Script.
+  async function writeSummarySheet(stationRows = null) {
+    if (!isAdmin() || !activeFormationEvent) throw new Error('זמין למנהל באירוע פעיל בלבד');
+    if (!(await sheetsFeatures()).includes('summary_sheet_v1')) {
+      throw new Error('ה-Apps Script לא מעודכן — צריך לפרוס את הגרסה עם "סדין כולל"');
+    }
+    const eventId = activeFormationEvent.id;
+    if (!stationRows) {
+      const races = await gatherAllRacesForEvent();
+      const teams = [...new Set(races.map(race => race.team).filter(Boolean))];
+      stationRows = races.length ? (await buildSyncPayload(races, teams)).stationRows : [];
+    }
+    const [teamsSnapshot, candidatesSnapshot, staffSnapshot, masterSnapshot, summaries] = await Promise.all([
+      getDocs(collection(db, 'events', eventId, 'teams')),
+      getDocs(collection(db, 'events', eventId, 'candidates')),
+      getDocs(collection(db, 'events', eventId, 'staff')),
+      getDoc(doc(db, 'events', eventId, 'schedule', 'master')),
+      createSummaryEvaluationRepository(db, currentUser).listAll(eventId)
+    ]);
+    const sheet = buildSummarySheet({
+      formationTypeId: activeFormationEvent.formationTypeId || '',
+      scheduleRows: masterSnapshot.exists() ? masterSnapshot.data().rows || [] : [],
+      types: stationTypes, order: stationOrder,
+      teams: teamsSnapshot.docs.filter(item => item.data().active !== false).map(item => ({
+        team: item.id, stationMap: item.data().stationMap || {}, participantIds: item.data().participantIds || []
+      })),
+      candidates: candidatesSnapshot.docs.map(item => item.data()),
+      staff: staffSnapshot.docs.map(item => ({ uid: item.id, ...item.data() })),
+      stationRows, summaries
+    });
+    const data = await postToSheets({
+      type: 'write_summary_sheet', eventId, eventName: activeFormationEvent.name || '',
+      sheet: { header1: sheet.header1, header2: sheet.header2, rows: sheet.rows, merges: sheet.merges }
+    });
+    return { url: data.url, created: Boolean(data.created), stats: sheet.stats, warnings: data.warnings || [] };
   }
 
   // ═════════ General notes ═════════

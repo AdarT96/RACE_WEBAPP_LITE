@@ -84,6 +84,9 @@ export function createAppsScriptEnv({ codePath, source, mainSheetId } = {}) {
     setFontWeight(v) { tick('Range.setFontWeight'); return this._fmt('fontWeight', v); }
     setBackground(v) { tick('Range.setBackground'); return this._fmt('background', v); }
     setFontColor(v) { tick('Range.setFontColor'); return this._fmt('fontColor', v); }
+    setHorizontalAlignment(v) { tick('Range.setHorizontalAlignment'); return this._fmt('align', v); }
+    merge() { tick('Range.merge'); (this.sheet._merges ||= []).push([this.row, this.col, this.nr, this.nc]); return this; }
+    breakApart() { tick('Range.breakApart'); this.sheet._merges = []; return this; }
     sort(specs) {
       tick('Range.sort');
       const block = [];
@@ -136,6 +139,12 @@ export function createAppsScriptEnv({ codePath, source, mainSheetId } = {}) {
       return 0;
     }
     setFrozenRows(n) { tick('Sheet.setFrozenRows'); this._frozen = n; return this; }
+    setFrozenColumns(n) { tick('Sheet.setFrozenColumns'); this._frozenColumns = n; return this; }
+    setRightToLeft(v) { tick('Sheet.setRightToLeft'); this._rtl = v; return this; }
+    clear() { tick('Sheet.clear'); this._rows = []; return this; }
+    getMaxRows() { return Math.max(1000, this._rows.length); }
+    getMaxColumns() { return Math.max(26, ...this._rows.map(row => (row || []).length)); }
+    insertColumnsAfter() { tick('Sheet.insertColumnsAfter'); return this; }
     deleteRows(start, n) { tick('Sheet.deleteRows'); this._rows.splice(start - 1, n); return this; }
   }
 
