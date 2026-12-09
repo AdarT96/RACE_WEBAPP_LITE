@@ -427,7 +427,9 @@
       border: 1px solid var(--border); border-radius: 10px;
       margin-bottom: 8px;
     }
-    .gn-note-row .txt { flex: 1; white-space: pre-wrap; line-height: 1.4; }
+    .gn-note-row .txt { flex: 1; line-height: 1.4; min-width: 0; overflow-wrap: anywhere; }
+    /* שורות שהמעריך כתב נשמרות; הרווחים של תבנית ה-HTML לא (קודם הפכו לשורות ריקות) */
+    .gn-note-row .txt > div:first-child { white-space: pre-wrap; }
     .gn-note-row .meta {
       font-size: 11px; color: var(--text-dim); margin-top: 4px; direction: ltr;
     }
@@ -457,8 +459,40 @@
       background: #7f1d1d; color: #fff; font-weight: 700; font-size: 14px; line-height: 1.4;
     }
     body.is-offline .session-control-only { opacity: .55; }
-    .sn-next-row { display: flex; justify-content: flex-start; margin: 0 0 12px; }
-    .sn-next-btn { min-height: 44px; padding: 8px 14px; }
+    /* ── חלון ההערכה (bottom sheet) ── */
+    .eval-sheet-backdrop { position: fixed; inset: 0; z-index: 2950; background: rgba(15,23,42,.55); }
+    .eval-sheet {
+      position: fixed; inset: auto 0 0 0; z-index: 2960; max-width: 640px; margin: 0 auto;
+      max-height: 92vh; max-height: 92dvh; flex-direction: column;
+      background: var(--bg); border-radius: 18px 18px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.35);
+      animation: eval-sheet-in .2s ease-out;
+    }
+    @keyframes eval-sheet-in { from { transform: translateY(40px); opacity: .4; } to { transform: none; opacity: 1; } }
+    .eval-sheet-head {
+      display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+      background: #1e1b4b; color: #fff; border-radius: 18px 18px 0 0;
+    }
+    .eval-sheet-num {
+      font: 900 28px 'Courier New', monospace; direction: ltr; padding: 2px 12px;
+      background: #ffd700; color: #000; border-radius: 10px;
+    }
+    .eval-sheet-meta { flex: 1; display: flex; flex-direction: column; line-height: 1.35; min-width: 0; }
+    .eval-sheet-meta b { font-size: 16px; }
+    .eval-sheet-saved { font-size: 12px; color: #c7d2fe; }
+    .eval-sheet-saved.just-saved { color: #bbf7d0; }
+    .eval-sheet-body { flex: 1; overflow-y: auto; padding: 12px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    .eval-sheet-foot {
+      display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+      background: var(--surface); border-top: 1px solid var(--border);
+    }
+    .eval-sheet-foot .btn { flex: 1; min-height: 50px; font-size: 16px; font-weight: 800; }
+    .eval-sheet-next { background: rgba(99,102,241,.18); color: var(--text); border: 1px solid var(--accent); }
+    .eval-sheet-done { flex: 1.3 !important; background: var(--success, #16a34a); color: #fff; border: 0; }
+    body.eval-sheet-open { overflow: hidden; }
+    body.outdoor-mode .eval-sheet { background: #eef1f7; }
+    body.outdoor-mode .eval-sheet-foot { background: #fff; border-top-color: #cbd5e1; }
+    body.outdoor-mode .eval-sheet-next { background: #e0e7ff; color: #1e1b4b; border-color: #000080; }
+    body.outdoor-mode .eval-sheet-done { background: #15803d; }
     .app-menu-button {
       width: 44px; height: 44px; padding: 0; border-radius: 10px;
       font-size: 22px; line-height: 1;
@@ -887,14 +921,18 @@
           התחל סבב כדי להעריך את משתתפי הצוות.
         </div>
 
-        <div id="sn-selected-area" style="margin-top:16px; display:none">
-          <div class="sn-next-row">
-            <button type="button" class="btn btn-ghost sn-next-btn" onclick="selectNextUnscored()">המשתתף הבא בלי הערכה ←</button>
+        <!-- ההערכה של מתגבש נפתחת בחלון מלמטה (bottom sheet): ציונים, מדידה והערות.
+             כל לחיצה נשמרת מיד; "סיום" סוגר וחוזר לרשת המספרים. -->
+        <div id="sn-sheet-backdrop" class="eval-sheet-backdrop" onclick="closeStationEvaluation()" hidden></div>
+        <div id="sn-selected-area" class="eval-sheet" role="dialog" aria-modal="true" aria-labelledby="sn-selected-label" style="display:none">
+          <div class="eval-sheet-head">
+            <strong id="sn-selected-label" class="eval-sheet-num"></strong>
+            <div class="eval-sheet-meta">
+              <b id="sn-station-type"></b>
+              <span id="sn-sheet-saved" class="eval-sheet-saved">כל לחיצה נשמרת מיד</span>
+            </div>
           </div>
-          <div style="font-size:13px; margin-bottom:12px">
-            נבחר: <strong id="sn-selected-label" style="font-family:monospace; direction:ltr"></strong>
-            <span id="sn-station-type" style="color:var(--text-muted)"></span>
-          </div>
+          <div id="sn-sheet-body" class="eval-sheet-body">
 
           <!-- מדידה כמותית (מספר חזרות / ברגים / שלב) — לפי סוג התחנה -->
           <div id="sn-measure" style="display:none; margin-bottom:14px"></div>
@@ -912,6 +950,11 @@
           <div id="sn-list-title" style="font-size:12px; color:var(--text-muted); margin:14px 0 6px">הערות שלי לתחנה:</div>
           <div id="sn-list"></div>
           <div id="sn-list-empty" style="color:var(--text-muted); font-size:13px">עוד לא נכתבו הערות למשתתף זה בתחנה.</div>
+          </div>
+          <div class="eval-sheet-foot">
+            <button type="button" class="btn eval-sheet-next" onclick="selectNextUnscored()">הבא בלי הערכה ←</button>
+            <button type="button" class="btn eval-sheet-done" onclick="closeStationEvaluation()">✓ סיום</button>
+          </div>
         </div>
       </div>
     </details>
@@ -3670,13 +3713,12 @@
   function renderStationNotesSection() {
     const picker       = document.getElementById('sn-picker');
     const pickerEmpty  = document.getElementById('sn-picker-empty');
-    const selectedArea = document.getElementById('sn-selected-area');
     const info         = document.getElementById('sn-info');
 
     if (!currentRace) {
       picker.innerHTML = '';
       pickerEmpty.style.display = '';
-      selectedArea.style.display = 'none';
+      setEvalSheetOpen(false);
       info.textContent = '';
       return;
     }
@@ -3696,7 +3738,7 @@
       picker.innerHTML = '';
       pickerEmpty.style.display = '';
       pickerEmpty.textContent = 'אין משתתפים לצוות זה. פנה למנהל.';
-      selectedArea.style.display = 'none';
+      setEvalSheetOpen(false);
       stationNoteSelectedPid = null;
       return;
     }
@@ -3725,7 +3767,7 @@
       renderStationNoteSelectedArea();
     } else {
       stationNoteSelectedPid = null;
-      selectedArea.style.display = 'none';
+      setEvalSheetOpen(false);
     }
   }
 
@@ -3735,34 +3777,73 @@
       .map(button => ({ pid: button.textContent.trim(), done: button.classList.contains('has-data') }));
     const start = pids.findIndex(item => item.pid === stationNoteSelectedPid);
     const next = [...pids.slice(start + 1), ...pids.slice(0, Math.max(start, 0))].find(item => !item.done);
-    if (!next) { showToast('לכל המשתתפים כבר יש הערכה ✓', 'success'); return; }
-    window.selectStationNoteParticipant(next.pid, true);
+    if (!next) { showToast('לכל המשתתפים כבר יש הערכה ✓', 'success'); window.closeStationEvaluation(); return; }
+    window.selectStationNoteParticipant(next.pid);
   };
 
-  window.selectStationNoteParticipant = (pid, scroll = false) => {
+  // לחיצה על מספר פותחת את חלון ההערכה שלו (במקום גלילה למטה בעמוד)
+  window.selectStationNoteParticipant = (pid) => {
     openCollapsibleSection('station-notes-section');
     stationNoteSelectedPid = String(pid);
     renderStationNotesSection();
-    if (usesManualMeasure(currentStationType())) {
-      requestAnimationFrame(() => document.getElementById('sn-measure')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
-      return;
-    }
-    if (scroll) {
-      document.getElementById('station-notes-section')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    document.getElementById('sn-sheet-body').scrollTop = 0;
   };
+
+  // חלון ההערכה: פתוח כל עוד יש משתתף נבחר. "חזור" של הטלפון סוגר את החלון
+  // (רשומת היסטוריה אחת לחלון) ולא יוצא מהמסך.
+  let evalSheetHistoryPushed = false;
+  function setEvalSheetOpen(open) {
+    const sheet = document.getElementById('sn-selected-area');
+    const wasOpen = sheet.style.display !== 'none';
+    sheet.style.display = open ? 'flex' : 'none';
+    document.getElementById('sn-sheet-backdrop').hidden = !open;
+    document.body.classList.toggle('eval-sheet-open', open);
+    if (open && !wasOpen && !evalSheetHistoryPushed) {
+      history.pushState({ ...(history.state || {}), evalSheet: true }, '');
+      evalSheetHistoryPushed = true;
+    }
+    if (!open && evalSheetHistoryPushed) {
+      evalSheetHistoryPushed = false;
+      if (history.state?.evalSheet) history.back();
+    }
+  }
+  window.addEventListener('popstate', () => {
+    if (!evalSheetHistoryPushed || history.state?.evalSheet) return;
+    evalSheetHistoryPushed = false;   // "חזור" כבר הוציא את הרשומה
+    window.closeStationEvaluation();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && stationNoteSelectedPid) window.closeStationEvaluation();
+  });
+  window.closeStationEvaluation = () => {
+    stationNoteSelectedPid = null;
+    document.activeElement?.blur?.();
+    renderStationNotesSection();
+    setEvalSheetOpen(false);
+  };
+  // כל לחיצה בחלון נשמרת מיד (במכשיר, ונשלחת לשרת ברקע) — אישור קצר בראש החלון
+  document.getElementById('sn-sheet-body').addEventListener('click', event => {
+    if (!event.target.closest('.sn-score-btn, .sn-quick-pill, .btn-primary, .del')) return;
+    const saved = document.getElementById('sn-sheet-saved');
+    saved.textContent = '✓ נשמר';
+    saved.classList.add('just-saved');
+    clearTimeout(saved.resetTimer);
+    saved.resetTimer = setTimeout(() => {
+      saved.textContent = 'כל לחיצה נשמרת מיד';
+      saved.classList.remove('just-saved');
+    }, 1400);
+  });
 
   function renderStationNoteSelectedArea() {
     if (!stationNoteSelectedPid) {
-      document.getElementById('sn-selected-area').style.display = 'none';
+      setEvalSheetOpen(false);
       return;
     }
-    document.getElementById('sn-selected-area').style.display = '';
+    setEvalSheetOpen(true);
     setText('sn-selected-label', stationNoteSelectedPid);
     const st = currentStationType();
-    setText('sn-station-type', st ? '· ' + st.name : '');
+    const round = document.getElementById('hdr-round')?.textContent.trim();
+    setText('sn-station-type', st ? st.name + (round && round !== '—' && !isGeneralStationType(st) ? ` · סבב ${round.replace(/^#/, '')}` : '') : '');
     renderStationMeasure(st);
     renderStationParams(st);
     renderStationNotesList();
