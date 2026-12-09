@@ -27,7 +27,7 @@
     'firestore-cache', 'formation-alerts-model', 'formation-catalog', 'formation-catalog-repository', 'formation-operations-model',
     'formation-operations-repository', 'intake-model', 'intake-page', 'intake-repository',
     'issue-report', 'load-priority', 'load-watchdog', 'map-page', 'message-center', 'messages-model', 'messages-repository',
-    'private-notes-repository', 'roles', 'round-navigation-model', 'schedule-excel-adapter',
+    'participant-results-model', 'private-notes-repository', 'roles', 'round-navigation-model', 'schedule-excel-adapter',
     'schedule-model', 'schedule-page', 'schedule-publication-model', 'schedule-repository',
     'session-policy', 'sheet-history', 'staff-assignment', 'station-intensity', 'station-operational-dialog',
     'station-operational-status', 'station-types', 'summary-evaluation-repository', 'summary-evaluation-ui',

@@ -489,6 +489,27 @@
     .eval-sheet-next { background: rgba(99,102,241,.18); color: var(--text); border: 1px solid var(--accent); }
     .eval-sheet-done { flex: 1.3 !important; background: var(--success, #16a34a); color: #fff; border: 0; }
     body.eval-sheet-open { overflow: hidden; }
+    .sn-results { background: var(--surface); border: 2px solid #0f766e; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+    .sn-results-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+    .sn-results-title b { color: #14b8a6; font-size: 14px; }
+    .sn-results-title span { font-size: 11px; color: var(--text-muted); }
+    .sn-results-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; margin-bottom: 8px; }
+    .sn-results-stat { background: rgba(20,184,166,.10); border-radius: 9px; padding: 6px 4px; text-align: center; }
+    .sn-results-stat .v { font: 900 20px 'Courier New', monospace; direction: ltr; }
+    .sn-results-stat .l { font-size: 11px; color: var(--text-muted); }
+    .sn-results-rounds { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+    .sn-results-round { flex: none; min-width: 64px; border: 1px solid rgba(20,184,166,.45); border-radius: 9px; padding: 4px 8px; text-align: center; font-size: 12px; }
+    .sn-results-round .r { color: var(--text-muted); font-size: 11px; }
+    .sn-results-round .x { font: 800 15px 'Courier New', monospace; direction: ltr; }
+    .sn-results-round.missing { opacity: .55; }
+    .sn-results-round.current { border: 2px solid #14b8a6; }
+    .sn-results-empty { font-size: 13px; color: var(--text-muted); }
+    body.outdoor-mode .sn-results { background: #fff; border-color: #0f766e; }
+    body.outdoor-mode .sn-results-title b { color: #0f766e; }
+    body.outdoor-mode .sn-results-stat { background: #f0fdfa; }
+    body.outdoor-mode .sn-results-stat .v { color: #134e4a; }
+    body.outdoor-mode .sn-results-round { border-color: #99f6e4; }
+    body.outdoor-mode .sn-results-round.current { border-color: #0f766e; }
     /* הערכה מסכמת: רק בחירת הצוות/התחנה ומסך ההערכה המסכמת */
     body.summary-mode #station-view > :not(#station-header-section):not(#summary-section) { display: none !important; }
     body.summary-mode #station-header-section > :not(.station-header) { display: none !important; }
@@ -1083,6 +1104,9 @@
           <div id="sn-sheet-body" class="eval-sheet-body">
 
           <!-- מדידה כמותית (מספר חזרות / ברגים / שלב) — לפי סוג התחנה -->
+          <!-- "📊 התוצאות שלו בתחנה": מקום/זמן או ספירה בכל סבב, לפי הסימון של המעריך -->
+          <div id="sn-results" class="sn-results" hidden></div>
+
           <div id="sn-measure" style="display:none; margin-bottom:14px"></div>
 
           <!-- פרמטרים: ציון 1–7 + הערות מהירות לכל פרמטר -->
@@ -1487,6 +1511,7 @@
   import { mountSummaryEvaluation } from "./js/summary-evaluation-ui.js";
   import { buildSummarySheet } from "./js/summary-sheet-model.js";
   import { createSheetHistory } from "./js/sheet-history.js";
+  import { participantStationResults } from "./js/participant-results-model.js";
   import { mountMessageCenter } from "./js/message-center.js";
   import { activeEventIdFromPointer } from "./js/messages-model.js";
   import {
@@ -4134,9 +4159,74 @@
     const st = currentStationType();
     const round = document.getElementById('hdr-round')?.textContent.trim();
     setText('sn-station-type', st ? st.name + (round && round !== '—' && !isGeneralStationType(st) ? ` · סבב ${round.replace(/^#/, '')}` : '') : '');
+    renderStationResults(st);
     renderStationMeasure(st);
     renderStationParams(st);
     renderStationNotesList();
+  }
+
+  // ═════════ "📊 התוצאות שלו בתחנה" בראש חלון ההערכה ═════════
+  // ספירה: מההערכות של כל סבבי התחנה (כבר במנוי) + הקשות שעוד ממתינות לשמירה.
+  // מקום: סדר ההגעה האישי של המעריך — הסבב הנוכחי מהזיכרון, וסבבים קודמים
+  // נקראים פעם אחת כשנפתח החלון (מטמון המכשיר), עד שמחליפים תחנה.
+  const sheetArrivalCache = new Map();
+  let sheetArrivalGeneration = -1;
+  let sheetArrivalLoading = null;
+  function sheetArrivalFor(race) {
+    if (arrivalControllers.has(race.id)) return arrivalControllers.get(race.id).controller.state().arrival;
+    return sheetArrivalCache.has(String(race.id)) ? sheetArrivalCache.get(String(race.id)) : undefined;
+  }
+  function loadSheetArrivals(races) {
+    if (sheetArrivalGeneration !== raceQueryGeneration) { sheetArrivalCache.clear(); sheetArrivalGeneration = raceQueryGeneration; }
+    const missing = races.filter(race => !arrivalControllers.has(race.id) && !sheetArrivalCache.has(String(race.id)));
+    if (!missing.length || sheetArrivalLoading) return sheetArrivalLoading;
+    const generation = raceQueryGeneration;
+    sheetArrivalLoading = Promise.all(missing.map(race => getDoc(evaluatorArrivalRef(race.id)).catch(() => null)))
+      .then(snapshots => {
+        if (generation !== raceQueryGeneration) return false;
+        snapshots.forEach((snapshot, index) => sheetArrivalCache.set(String(missing[index].id),
+          snapshot?.exists() ? snapshot.data() : null));
+        return true;
+      })
+      .finally(() => { sheetArrivalLoading = null; });
+    return sheetArrivalLoading;
+  }
+  function renderStationResults(st = currentStationType()) {
+    const box = document.getElementById('sn-results');
+    const pid = stationNoteSelectedPid;
+    if (!box) return;
+    if (!pid || !st || !['place', 'reps'].includes(st.measure)) { box.hidden = true; box.innerHTML = ''; return; }
+    const real = realRacesForContext();
+    const races = real.length ? real : (currentRace ? [currentRace] : []);
+    const rounds = races.map(race => {
+      const base = { round: isGeneralStationRace(race) ? 0 : Number(race.round || 0), raceId: String(race.id) };
+      if (st.measure === 'place') {
+        const arrival = sheetArrivalFor(race);
+        if (arrival === undefined) return { ...base, place: undefined };
+        const state = evaluatorArrivalStateForRace(race, arrival);
+        const index = (state?.order || []).map(String).indexOf(String(pid));
+        if (index < 0) return { ...base, place: null };
+        return { ...base, place: index + 1, elapsedMs: arrivalElapsedMs(race, state.slotTimes?.[String(index + 1)]) };
+      }
+      const entry = currentAssessmentEntry(pid, race);
+      const pending = race.id === currentRaceId && localReps[pid] != null ? Number(localReps[pid]) : null;
+      const reps = pending ?? (entry.measurement != null ? Number(entry.measurement) : null);
+      return { ...base, reps, repDurations: entry.measurementManual ? [] : repetitionDurationsMs(race, entry.repTimes) };
+    });
+    const summary = participantStationResults({ measure: st.measure, rounds, currentRaceId, countLabel: st.measureLabel || 'מספר חזרות' });
+    const escape = value => escHtml(String(value ?? ''));
+    box.innerHTML = `
+      <div class="sn-results-title"><b>📊 התוצאות שלו בתחנה</b><span>${st.measure === 'place' ? 'לפי הסימון שלך · כל הסבבים' : 'כל הסבבים'}</span></div>
+      ${summary.stats.length ? `<div class="sn-results-stats">${summary.stats.map(stat =>
+        `<div class="sn-results-stat"><div class="v">${escape(stat.value)}</div><div class="l">${escape(stat.label)}</div></div>`).join('')}</div>` : ''}
+      ${summary.empty ? `<div class="sn-results-empty">${escape(summary.empty)}</div>` : ''}
+      ${summary.rounds.length ? `<div class="sn-results-rounds">${summary.rounds.map(round =>
+        `<div class="sn-results-round${round.missing ? ' missing' : ''}${round.current ? ' current' : ''}">
+          <div class="r">${escape(round.label)}</div><div class="x">${escape(round.main)}</div><div class="r">${escape(round.sub)}</div></div>`).join('')}</div>` : ''}`;
+    box.hidden = false;
+    if (st.measure === 'place' && summary.loading) {
+      loadSheetArrivals(races)?.then(changed => { if (changed && stationNoteSelectedPid === pid) renderStationResults(); });
+    }
   }
 
   // מחזיר את הרשומה הפרטית של המעריך המחובר, עם תאימות קריאה לנתון ישן שלו.
