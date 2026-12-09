@@ -49,6 +49,20 @@ test('event type and revision must exactly match, never fall back to boys', () =
 // ── עדכון הגדרות של אירוע קיים לגרסה חדשה של התבנית ──
 import { catalogUpgradeIssues, catalogUpgradeSummary } from '../frontend/js/formation-catalog.js';
 const girlsV1 = () => seedFormationCatalogs(baseline())[1];
+test('combined resilience can be added to an existing event without changing lap measurement', () => {
+  const next = girlsV1();
+  next.revision = 2;
+  const current = JSON.parse(JSON.stringify(next));
+  current.revision = 1;
+  current.types.combined.params = [];
+  assert.deepEqual(next.types.combined.params, [{
+    id:'resilience', name:'חוסן וכושר הסתגלות', quickNotes:[]
+  }]);
+  assert.equal(next.types.combined.measure, 'reps');
+  assert.equal(next.types.combined.measureInput, 'tap');
+  assert.deepEqual(catalogUpgradeIssues(current, next), []);
+  assert.deepEqual(catalogUpgradeSummary(current, next), ['משולבת: נוספו מדדים — חוסן וכושר הסתגלות']);
+});
 const withTentParams = catalog => {
   const next = JSON.parse(JSON.stringify(catalog));
   next.revision = catalog.revision + 1;

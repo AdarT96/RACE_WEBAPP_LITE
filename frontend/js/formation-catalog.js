@@ -67,12 +67,13 @@ export function seedFormationCatalogs(legacy) {
   boys.revision = 1;
   const girls = clone(boys);
   girls.formationTypeId = 'oketz_girls';
-  // No invented assessment rubrics. Individual observations work immediately;
-  // the administrator can supply the approved parameters in a later revision.
+  // Only approved criteria are seeded. Station-specific behavioral notes can
+  // be supplied by the administrator in a later revision.
   const additions = {
     combined: { name:'משולבת', aliases:['תרגיל משולב'], measure:'reps', measureInput:'tap',
       measureLabel:'מספר הקפות', intensity:3,
-      markingNote:'יש לסמן השלמת הקפה לכל מועמדת. ההקפות רציפות ואינן סבבים משותפים.', params:[] },
+      markingNote:'יש לסמן השלמת הקפה לכל מועמדת. ההקפות רציפות ואינן סבבים משותפים.',
+      params:[{ id:'resilience', name:'חוסן וכושר הסתגלות', quickNotes:[] }] },
     tentMarch: { name:'מסע אוהל', aliases:['מסע אהלים', 'מסע אוהלים', 'מסע אהל'], measure:'general', intensity:3,
       markingNote:'משימה קבוצתית; התצפיות וההערכה אישיות לכל מועמדת ונמשכות בין חלקי המסע.', params:[] },
     weaponAssembly: { name:'פירוק והרכבת נשק תחת לחץ', measure:'general', intensity:0,
