@@ -9,6 +9,8 @@
 //                   | "general" (כללי: הערכה בלי סבבים — המעריך מעריך בכל זמן)
 //    measureLabel — תווית לשדה הכמותי (רלוונטי ל-"reps")
 //    measureInput — "tap" לספירה בלחיצה (ברירת מחדל) | "manual" להזנה ידנית
+//    rounds       — אופציונלי (ברירת מחדל true). false בתחנת "reps" = בלי סבבים
+//                   (המעריך סופר ומעריך בכל זמן, ללא התחלה/עצירה של מפק״צ)
 //    params[]      — פרמטרים נבדקים (1–2), כל אחד עם ציון 1–7 והערות מהירות
 //    markingNote   — הנחיית הסימון שמוצגת בסקירת התחנה
 //
@@ -21,6 +23,7 @@ const DEFAULT_STATION_TYPES = {
   jerrycans: {
     name: "סחיבת ג׳ריקנים",
     measure: "reps",
+    rounds: false,
     measureLabel: "מספר חזרות",
     markingNote: "לסמן מספר סבבים סופי של כל מועמד (לא כל סיבוב)",
     params: [
@@ -144,7 +147,7 @@ const DEFAULT_STATION_TYPES = {
 
   dynamicFitness: {
     name: "תרגיל כושר דינמי",
-    measure: "none",
+    measure: "general",
     markingNote: "",
     params: [
       { name: "חוסן וכושר הסתגלות", quickNotes: [

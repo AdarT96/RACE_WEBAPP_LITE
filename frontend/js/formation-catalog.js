@@ -28,6 +28,8 @@ export function validateCatalog(value) {
         typeof type.name !== 'string' || !type.name.trim() || type.name.length > 160 ||
         !['place', 'reps', 'none', 'general'].includes(type.measure) ||
         (type.measureInput !== undefined && !['tap', 'manual'].includes(type.measureInput)) ||
+        (type.rounds !== undefined && typeof type.rounds !== 'boolean') ||
+        (type.rounds === false && type.measure === 'place') ||
         !Array.isArray(type.params) || type.params.length > 2 ||
         type.params.some(param => !param || typeof param.id !== 'string' || !param.id ||
           typeof param.name !== 'string' || !param.name.trim() || !Array.isArray(param.quickNotes) ||
@@ -125,6 +127,9 @@ export function catalogUpgradeIssues(current, next) {
     if (after.name !== before.name) issues.push(`שם התחנה "${name}" השתנה (משנה את הטאב ב-Sheets).`);
     if (after.measure !== before.measure || (after.measureInput || 'tap') !== (before.measureInput || 'tap')) {
       issues.push(`סוג המדידה בתחנה "${name}" השתנה.`);
+    }
+    if ((after.rounds === false) !== (before.rounds === false)) {
+      issues.push(`מצב הסבבים בתחנה "${name}" השתנה.`);
     }
     const nextIds = new Set((after.params || []).map(param => param.id));
     (before.params || []).filter(param => !nextIds.has(param.id))

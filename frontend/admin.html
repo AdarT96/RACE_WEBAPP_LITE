@@ -235,6 +235,10 @@
           <input id="sttype-measurelabel" class="form-input" style="width:170px"
                  onchange="onStTypeMeasureLabelChange(this.value)" placeholder="מספר חזרות">
         </label>
+        <label id="sttype-norounds-wrap" style="font-size:13px; display:none; align-items:center; gap:6px; cursor:pointer">
+          <input id="sttype-norounds" type="checkbox" onchange="onStTypeNoRoundsChange(this.checked)">
+          בלי סבבים (ספירה והערכה בכל זמן)
+        </label>
         <label style="font-size:13px">עצימות פיזית:
           <select id="sttype-intensity" class="role-sel" onchange="onStTypeIntensityChange(this.value)">
             <option value="0">0 — ללא עומס</option>
@@ -1582,6 +1586,8 @@
     document.getElementById('sttype-measurelabel').value = def.measureLabel || '';
     document.getElementById('sttype-intensity').value = String(Number.isInteger(Number(def.intensity)) ? Number(def.intensity) : 0);
     document.getElementById('sttype-measurelabel-wrap').style.display = def.measure === 'reps' ? '' : 'none';
+    document.getElementById('sttype-norounds-wrap').style.display = def.measure === 'reps' ? 'inline-flex' : 'none';
+    document.getElementById('sttype-norounds').checked = def.measure === 'reps' && def.rounds === false;
     document.getElementById('sttype-markingnote').value = def.markingNote || '';
     renderStParams();
   };
@@ -1589,7 +1595,16 @@
   window.onStTypeMeasureChange = (v) => {
     if (!currentStType) return;
     stationTypesData[currentStType].measure = v;
+    if (v !== 'reps') delete stationTypesData[currentStType].rounds;
     document.getElementById('sttype-measurelabel-wrap').style.display = v === 'reps' ? '' : 'none';
+    document.getElementById('sttype-norounds-wrap').style.display = v === 'reps' ? 'inline-flex' : 'none';
+    document.getElementById('sttype-norounds').checked = v === 'reps' && stationTypesData[currentStType].rounds === false;
+    setStTypeStatus('שינויים לא שמורים');
+  };
+  window.onStTypeNoRoundsChange = (noRounds) => {
+    if (!currentStType) return;
+    if (noRounds) stationTypesData[currentStType].rounds = false;
+    else delete stationTypesData[currentStType].rounds;
     setStTypeStatus('שינויים לא שמורים');
   };
   window.onStTypeMeasureLabelChange = (v) => {
