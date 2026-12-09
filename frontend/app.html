@@ -751,6 +751,144 @@
       .status-cell { padding: 8px 7px; }
       .status-cell .val { font-size: 19px; }
     }
+
+    /* ── Team Snapshot ("תמונת מצב צוותית") ── */
+    .snapshot-view, .snapshot-view .section { min-width: 0; max-width: 100%; }
+    .station-overview-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .snapshot-open-btn {
+      padding: 7px 12px; font-size: 13px; font-weight: 800; min-height: 38px;
+      border-color: rgba(99,102,241,.55); background: rgba(99,102,241,.12); color: #c7d2fe;
+    }
+    .snapshot-open-btn:hover { background: rgba(99,102,241,.22); }
+    .snapshot-tabs {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 12px;
+    }
+    .snapshot-tab-btn {
+      min-height: 44px; min-width: 0; padding: 9px 8px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--card); color: var(--text-muted);
+      font-size: 13.5px; font-weight: 800; cursor: pointer; transition: background .12s, border-color .12s, color .12s;
+    }
+    .snapshot-tab-btn.active {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+    }
+    .snapshot-context-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+    }
+    .snapshot-pickers { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+    .snapshot-pickers select {
+      min-height: 38px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 13px; font-weight: 700; max-width: min(220px, 72vw);
+    }
+    .snapshot-sync-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px;
+      border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: rgba(34,197,94,.12); color: var(--success); border: 1px solid rgba(34,197,94,.3);
+    }
+    .snapshot-sync-pill.pending {
+      background: rgba(245,158,11,.14); color: var(--warning); border-color: rgba(245,158,11,.38);
+    }
+    .snapshot-pills-bar {
+      display: flex; align-items: center; gap: 6px; overflow-x: auto; max-width: 100%; min-width: 0;
+      padding: 2px 0 6px; margin-bottom: 10px; -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+    }
+    .snapshot-pill {
+      flex: 0 0 auto; min-height: 38px; padding: 6px 13px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .snapshot-pill.active {
+      background: rgba(99,102,241,.22); border-color: var(--accent); color: #e0e7ff;
+    }
+    .snapshot-basis-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 9px 12px; margin-bottom: 12px; border-radius: 10px;
+      background: rgba(99,102,241,.08); border: 1px solid rgba(99,102,241,.26);
+      font-size: 12px; color: var(--text-muted);
+    }
+    .snapshot-basis-box strong { color: var(--text); }
+    .snapshot-list { display: grid; gap: 7px; }
+    .snapshot-item {
+      border: 1px solid var(--border); border-radius: 11px; background: var(--card); overflow: hidden;
+    }
+    .snapshot-item.is-tied { border-color: rgba(99,102,241,.42); }
+    .snapshot-item.is-withdrawn { opacity: 0.88; border-style: dashed; }
+    .snapshot-row {
+      width: 100%; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto;
+      align-items: center; gap: 9px; padding: 10px 11px; border: 0; background: transparent;
+      color: inherit; font: inherit; text-align: right; cursor: pointer; min-height: 56px;
+    }
+    .snapshot-row:hover { background: rgba(255,255,255,.02); }
+    .snapshot-rank {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 38px; height: 34px; padding: 0 6px; border-radius: 9px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 14px; font-weight: 900; font-variant-numeric: tabular-nums; direction: ltr;
+    }
+    .snapshot-rank.top-1 { background: rgba(245,158,11,.18); border-color: rgba(245,158,11,.55); color: #fbbf24; }
+    .snapshot-rank.tied { border-color: rgba(99,102,241,.55); color: #a5b4fc; }
+    .snapshot-rank.unranked { color: var(--text-dim); font-weight: 700; }
+    .snapshot-who { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .snapshot-who-line { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+    .snapshot-pid { font-size: 16px; font-weight: 900; font-variant-numeric: tabular-nums; }
+    .snapshot-name {
+      font-size: 14px; font-weight: 700; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px;
+    }
+    .snapshot-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .snapshot-chip {
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 6px;
+      font-size: 11px; font-weight: 700; background: var(--surface); border: 1px solid var(--border); color: var(--text-muted);
+    }
+    .snapshot-chip.warn { background: rgba(245,158,11,.13); border-color: rgba(245,158,11,.4); color: #fcd34d; }
+    .snapshot-chip.danger { background: rgba(239,68,68,.13); border-color: rgba(239,68,68,.4); color: #fca5a5; }
+    .snapshot-chip.measure { background: rgba(59,130,246,.13); border-color: rgba(59,130,246,.38); color: #93c5fd; }
+    .snapshot-primary {
+      display: flex; align-items: center; gap: 6px; text-align: left;
+    }
+    .snapshot-score-box { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.15; }
+    .snapshot-score-val {
+      font-size: 18px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--text); direction: ltr;
+    }
+    .snapshot-score-sub { font-size: 10px; color: var(--text-muted); max-width: 78px; text-align: left; }
+    .snapshot-chevron { font-size: 12px; color: var(--text-dim); transition: transform .15s; }
+    .snapshot-item.expanded .snapshot-chevron { transform: rotate(180deg); }
+    .snapshot-detail {
+      padding: 10px 12px 12px; border-top: 1px solid var(--border); background: var(--surface);
+      font-size: 13px; display: grid; gap: 8px;
+    }
+    .snapshot-detail-grid { display: grid; gap: 6px; }
+    .snapshot-detail-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 6px 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--border);
+    }
+    .snapshot-subhead {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin: 16px 0 8px; font-size: 13px; font-weight: 800; color: var(--text-muted);
+    }
+    .snapshot-toggle-label {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700;
+      color: var(--text-muted); cursor: pointer;
+    }
+    body.outdoor-mode .snapshot-open-btn { background: #eef2ff; border-color: #1d4ed8; color: #1e3a8a; }
+    body.outdoor-mode .snapshot-tab-btn { background: #fff; border-color: #cbd5e1; color: #334155; }
+    body.outdoor-mode .snapshot-tab-btn.active { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    body.outdoor-mode .snapshot-pill { background: #fff; border-color: #94a3b8; color: #0f172a; }
+    body.outdoor-mode .snapshot-pill.active { background: #dbeafe; border-color: #1d4ed8; color: #1e3a8a; }
+    body.outdoor-mode .snapshot-basis-box { background: #eff6ff; border-color: #93c5fd; color: #1e3a8a; }
+    body.outdoor-mode .snapshot-basis-box strong { color: #0f172a; }
+    body.outdoor-mode .snapshot-item { background: #fff; border-color: #cbd5e1; }
+    body.outdoor-mode .snapshot-rank { background: #f1f5f9; border-color: #94a3b8; color: #0f172a; }
+    body.outdoor-mode .snapshot-rank.top-1 { background: #fef3c7; border-color: #d97706; color: #92400e; }
+    body.outdoor-mode .snapshot-rank.tied { background: #e0e7ff; border-color: #4338ca; color: #312e81; }
+    body.outdoor-mode .snapshot-chip { background: #f8fafc; border-color: #cbd5e1; color: #334155; }
+    body.outdoor-mode .snapshot-chip.warn { background: #fef3c7; border-color: #d97706; color: #92400e; }
+    body.outdoor-mode .snapshot-chip.danger { background: #fee2e2; border-color: #dc2626; color: #991b1b; }
+    body.outdoor-mode .snapshot-chip.measure { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
+    body.outdoor-mode .snapshot-detail { background: #f8fafc; border-top-color: #cbd5e1; }
+    body.outdoor-mode .snapshot-detail-row { background: #fff; border-color: #cbd5e1; }
   </style>
 </head>
 <body>
@@ -773,6 +911,7 @@
               onclick="toggleAppMenu()" aria-haspopup="menu" aria-expanded="false"
               aria-controls="app-menu" aria-label="פתח תפריט">☰</button>
       <div class="app-menu" id="app-menu" role="menu" hidden>
+        <button type="button" class="app-menu-item evaluator-only" role="menuitem" onclick="openTeamSnapshot('formation')">📋 תמונת מצב צוותית</button>
         <button type="button" class="app-menu-item" role="menuitem" onclick="openCandidateDashboard()">👤 כרטיס מועמד</button>
         <a class="app-menu-item" role="menuitem" href="schedule.html">🗓️ לו״ז צוותי</a>
         <a class="app-menu-item" role="menuitem" href="map.html">🗺️ מפת שטח</a>
@@ -809,7 +948,10 @@
     </div>
 
     <div class="station-overview">
-      <span class="section-kicker">סקירת תחנה</span>
+      <div class="station-overview-top">
+        <span class="section-kicker">סקירת תחנה</span>
+        <button type="button" class="btn btn-ghost snapshot-open-btn evaluator-only" onclick="openTeamSnapshot('station')">📋 תמונת מצב צוותית</button>
+      </div>
       <h1 id="station-overview-title">—</h1>
       <p id="station-guidance" class="station-guidance"></p>
       <div id="station-meta" class="station-meta"></div>
@@ -979,6 +1121,10 @@
       <button id="new-round-btn" class="btn btn-success btn-xl session-control-only" onclick="startSession()" hidden>
         ▶ סבב חדש
       </button>
+      <button type="button" class="btn btn-info evaluator-only" onclick="openTeamSnapshot('station')" style="padding:12px 20px"
+              title="דירוג המועמדים בצוות בתחנה הנוכחית ובגיבוש עד כה לפי ההערכות שלך">
+        📋 תמונת מצב צוותית
+      </button>
       <button class="btn btn-info evaluator-only" onclick="openCompareChart()" style="padding:12px 20px"
               title="השווה את מקומות המשתתפים בכל סבב (או בכל חזרה, בתחנת ספירה) בתחנה הזאת">
         📈 גרף השוואה
@@ -1077,11 +1223,11 @@
         <div>
           <span class="section-kicker">דשבורד מועמד</span>
           <div id="candidate-number" class="candidate-number">—</div>
-          <div class="candidate-identity">
+          <div class="candidate-identity" id="candidate-identity-box">
             <span id="candidate-first-name" class="candidate-first-name"></span>
             <span id="candidate-national-id" class="candidate-national-id"></span>
           </div>
-          <div class="candidate-profile-grid">
+          <div class="candidate-profile-grid" id="candidate-profile-box">
             <div class="candidate-profile-item"><span>טלפון איש קשר חירום</span><a id="candidate-emergency-phone" dir="ltr">—</a></div>
             <div class="candidate-profile-item"><span>כשירות רופא</span><strong id="candidate-doctor-clearance">—</strong></div>
             <div class="candidate-profile-item"><span>כשירות חובש</span><strong id="candidate-medic-clearance">—</strong></div>
@@ -1147,6 +1293,81 @@
       </div>
     </section>
   </div>
+</main>
+
+<!-- ══════════ Team Snapshot ("תמונת מצב צוותית") ══════════ -->
+<main class="container snapshot-view" id="snapshot-view" style="padding-top:16px; padding-bottom:80px" hidden>
+  <div class="candidate-toolbar">
+    <button type="button" class="btn btn-ghost" onclick="closeTeamSnapshot()">→ חזרה לתחנה</button>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+      <button type="button" class="btn btn-ghost" id="snapshot-refresh-btn" onclick="refreshTeamSnapshot()" style="padding:7px 12px; font-size:13px">↻ רענן</button>
+      <span class="candidate-privacy-note">ההערכות שלך בלבד</span>
+    </div>
+  </div>
+
+  <section class="section app-section section--overview">
+    <div class="section-title-row" style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap">
+      <div class="section-title-group">
+        <span class="section-kicker">צוות <span id="snapshot-team-label">—</span></span>
+        <h1 style="margin:0">תמונת מצב צוותית</h1>
+      </div>
+      <span id="snapshot-sync-badge" class="snapshot-sync-pill" aria-live="polite">✓ מעודכן</span>
+    </div>
+
+    <div class="snapshot-tabs" role="tablist" aria-label="טווח תמונת המצב">
+      <button type="button" role="tab" id="snapshot-tab-station" class="snapshot-tab-btn active"
+              aria-selected="true" onclick="switchTeamSnapshotMode('station')">📍 בתחנה הנוכחית</button>
+      <button type="button" role="tab" id="snapshot-tab-formation" class="snapshot-tab-btn"
+              aria-selected="false" onclick="switchTeamSnapshotMode('formation')">🏆 בגיבוש עד כה</button>
+    </div>
+
+    <div class="snapshot-context-bar" id="snapshot-context-bar">
+      <div class="snapshot-pickers">
+        <label id="snapshot-team-picker-wrap" style="display:none; font-size:12px; color:var(--text-muted)">
+          צוות:
+          <select id="snapshot-team-select" onchange="onSnapshotTeamChange(this.value)"></select>
+        </label>
+        <label id="snapshot-station-picker-wrap" style="font-size:12px; color:var(--text-muted)">
+          תחנה:
+          <select id="snapshot-station-select" onchange="onSnapshotStationChange(this.value)"></select>
+        </label>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
+        <button type="button" id="snapshot-compare-chart-btn" class="btn btn-ghost"
+                onclick="openCompareChart()" style="padding:6px 11px; font-size:12px" hidden>📈 גרף השוואה</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="section app-section section--evaluation">
+    <div id="snapshot-filter-pills" class="snapshot-pills-bar" role="toolbar" aria-label="מיון וסינון דירוג"></div>
+    <div id="snapshot-basis" class="snapshot-basis-box"></div>
+
+    <div id="snapshot-loading-box" class="candidate-empty" aria-live="polite" hidden>⏳ טוען את נתוני הצוות…</div>
+    <div id="snapshot-error-box" class="alert alert-danger" role="alert" hidden>
+      <span id="snapshot-error-text"></span>
+      <button type="button" class="btn btn-ghost" onclick="refreshTeamSnapshot()" style="margin-inline-start:8px; padding:5px 10px">נסה שוב</button>
+    </div>
+
+    <div id="snapshot-body">
+      <div id="snapshot-ranked-list" class="snapshot-list"></div>
+      <div id="snapshot-ranked-empty" class="candidate-empty" hidden>טרם הוזנו הערכות לדירוג בתצוגה זו.</div>
+
+      <div id="snapshot-unranked-wrap" hidden>
+        <div class="snapshot-subhead">
+          <span id="snapshot-unranked-title">טרם דורגו בתצוגה זו</span>
+        </div>
+        <div id="snapshot-unranked-list" class="snapshot-list"></div>
+      </div>
+
+      <div id="snapshot-withdrawn-wrap" hidden>
+        <div class="snapshot-subhead">
+          <span id="snapshot-withdrawn-title">הודחו / נשרו מהגיבוש</span>
+        </div>
+        <div id="snapshot-withdrawn-list" class="snapshot-list"></div>
+      </div>
+    </div>
+  </section>
 </main>
 
 <!-- ══════════ Chart modal ══════════ -->
@@ -1246,7 +1467,7 @@
   import { createPrivateNotesRepository } from "./js/private-notes-repository.js";
   import {
     CANDIDATE_STATUSES, DROPOUT_REASONS, RECOMMENDATION_STATUSES,
-    activeParticipantIds, clearanceStatusLabel, dropoutReasonLabel, normalizeCandidateRecord
+    activeParticipantIds, clearanceStatusLabel, dropoutReasonLabel, normalizeCandidateRecord, redactCandidateIdentity
   } from "./js/formation-operations-model.js";
   import { createFormationOperationsRepository } from "./js/formation-operations-repository.js";
   import {
@@ -1256,7 +1477,7 @@
   import {
     arrivalEntriesInOrder, moveParticipantInOrder
   } from "./js/arrival-order-model.js";
-  import { EVENT_STAFFING_SCHEMA_VERSION, ROLES, roleLabel } from "./js/roles.js";
+  import { EVENT_STAFFING_SCHEMA_VERSION, ROLES, canViewCandidateIdentity, roleLabel } from "./js/roles.js";
   import { resolveActiveUserContext } from "./js/active-user-context.js";
   import { staffAssignmentChange } from "./js/staff-assignment.js";
   import { createForegroundGate, markLoad } from "./js/load-priority.js";
@@ -1268,6 +1489,9 @@
   import { createSheetHistory } from "./js/sheet-history.js";
   import { mountMessageCenter } from "./js/message-center.js";
   import { activeEventIdFromPointer } from "./js/messages-model.js";
+  import {
+    STATION_SORT_MODES, buildFormationSnapshot, buildStationSnapshot, formatMetric
+  } from "./js/team-snapshot-model.js";
   import { showToast } from "./js/toast.js";
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js";
   import {
@@ -1419,8 +1643,9 @@
       const complete = snapshot.exists() && privacyIsComplete(snapshot.data());
       if (complete === privacyMigrationComplete) return;
       privacyMigrationComplete = complete;
+      invalidateTeamSnapshotCache();
       if (selectedTeam && selectedStation) loadCurrentSession();
-      if (candidateRoute()) applyAppRoute();
+      if (candidateRoute() || snapshotRoute()) applyAppRoute();
     });
   }
 
@@ -1940,8 +2165,8 @@
     setText('user-role-badge', roleLabel(currentUser.role) + teamLabel);
     // הנקודה נקבעה ל"מחובר" פעם אחת ונשארה ירוקה גם בלי קליטה
     setConnectedFirebase(navigator.onLine !== false);
-    window.addEventListener('online', () => setConnectedFirebase(true));
-    window.addEventListener('offline', () => setConnectedFirebase(false));
+    window.addEventListener('online', () => { setConnectedFirebase(true); if (snapshotRoute()) updateSnapshotSyncBadge(); });
+    window.addEventListener('offline', () => { setConnectedFirebase(false); if (snapshotRoute()) updateSnapshotSyncBadge(); });
 
     // רשת ביטחון: עבודת הרקע לא תחכה לנצח אם הסבב לא נטען (שגיאה, אין צוות)
     setTimeout(() => foreground.release(), 5000);
@@ -1964,7 +2189,15 @@
       catalogAware:true,
       onWriteError: error => showToast('סדר ההגעה לא נשמר בשרת: ' + errorText(error) + ' — רענן את הדף.', 'error')
     });
-    privateNotesRepository = createPrivateNotesRepository(db, currentUser, () => activeFormationEvent?.id);
+    const rawNotesRepo = createPrivateNotesRepository(db, currentUser, () => activeFormationEvent?.id);
+    privateNotesRepository = {
+      ...rawNotesRepo,
+      async mutate(team, participantId, mutateNotes, authorUid) {
+        const updated = await rawNotesRepo.mutate(team, participantId, mutateNotes, authorUid);
+        invalidateTeamSnapshotCache();
+        return updated;
+      }
+    };
     formationRepository = createFormationOperationsRepository(db, currentUser);
     // סוגי תחנות (עריכות מנהל) — לפני טעינת הסבב כדי שהפרמטרים יהיו מעודכנים.
     // שלוש הקריאות בלתי תלויות ויוצאות יחד.
@@ -2283,6 +2516,10 @@
   }
 
   // ═════════ Teams data ═════════
+  function sanitizeCandidateForCurrentRole(record) {
+    return canViewCandidateIdentity(currentUser?.role) ? record : redactCandidateIdentity(record);
+  }
+
   function subscribeToTeamCandidates(teamNumber) {
     if (candidatesSubscribedTeam === teamNumber && candidatesTeamUnsubscribe) return;
     if (candidatesTeamUnsubscribe) candidatesTeamUnsubscribe();
@@ -2291,9 +2528,10 @@
       collection(db, 'events', activeFormationEvent.id, 'candidates'),
       where('team', '==', teamNumber)
     ), snapshot => {
-      candidatesByTeam.set(teamNumber, snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
+      candidatesByTeam.set(teamNumber, snapshot.docs.map(item => sanitizeCandidateForCurrentRole({ id: item.id, ...item.data() })));
       if (summaryMode && selectedTeam === teamNumber) summaryUi?.refresh();
       if (candidateRoute() && candidateTeam() === teamNumber) renderCandidatePicker();
+      if (snapshotRoute() && snapshotTeam() === teamNumber) notifySnapshotDataChanged();
       // תחנה כללית פתוחה: מועמד שנשר עכשיו יורד מהרשת בלי רענון
       if (isGeneralStationRace(currentRace) && currentRace.team === teamNumber) {
         currentRace.participantIds = activeTeamParticipantsFor(teamNumber);
@@ -2319,7 +2557,7 @@
         ...snap.data(), participants: Array.isArray(snap.data().participantIds)
           ? snap.data().participantIds.slice() : []
       } : null;
-      candidatesByTeam.set(teamNumber, candidatesSnapshot.docs.map(item => ({ id: item.id, ...item.data() })));
+      candidatesByTeam.set(teamNumber, candidatesSnapshot.docs.map(item => sanitizeCandidateForCurrentRole({ id: item.id, ...item.data() })));
       // הקריאה למעלה כבר נתנה את המצב הנוכחי; המנוי רק מביא שינויים מאוחרים
       foreground.background(() => subscribeToTeamCandidates(teamNumber));
       teamsCache[teamNumber] = data;
@@ -2389,6 +2627,7 @@
     selectedTeam = v || null;
     localStorage.setItem('lite:lastTeam', selectedTeam || '');
     stationPickerShowAll = false;
+    invalidateTeamSnapshotCache({ resetStationOverride: true });
     if (!selectedTeam) {
       detachRaceSubscription();
       if (candidatesTeamUnsubscribe) candidatesTeamUnsubscribe();
@@ -2398,6 +2637,7 @@
       stationsWithTeamRounds = [];
       renderStationPicker();
       renderIdlePlaceholder('בחר צוות ותחנה כדי להתחיל.');
+      if (snapshotRoute()) renderTeamSnapshotView();
       return;
     }
     // הלו״ז והסבבים של הצוות החדש — הרשימה, הסימון "לא בלו״ז" והאזהרה הם של הצוות הזה
@@ -2408,6 +2648,7 @@
     stationsWithTeamRounds = activity.stations;
     renderStationPicker();
     await loadCurrentSession();
+    if (snapshotRoute()) renderTeamSnapshotView();
   };
 
   // ═════════ הערכה מסכמת ═════════
@@ -2465,6 +2706,7 @@
     warnIfStationOutsideSchedule(v);
     await commitPendingReps();
     selectedStation = v;
+    snapshotState.stationOverride = '';
     localStorage.setItem('lite:lastStation', v);
     if (!selectedTeam) {
       renderIdlePlaceholder('בחר צוות ותחנה כדי להתחיל.');
@@ -2496,6 +2738,7 @@
                 JSON.stringify(previous?.order) !== JSON.stringify(state.confirmed.order)) rebuildCandidateSummary();
           }
           renderArrivalSaveStatus();
+          if (snapshotRoute()) notifySnapshotDataChanged();
         }
       });
       entry = { race, controller };
@@ -2660,6 +2903,7 @@
         else stationAssessmentsPending.delete(raceId);
         setEvaluationPending(stationAssessmentsPending.size > 0);
         renderRace();
+        if (snapshotRoute()) notifySnapshotDataChanged();
       }, error => {
         if (generation !== raceQueryGeneration) return;
         showToast('שגיאה בטעינת ההערכה האישית: ' + errorText(error), 'error');
@@ -2814,6 +3058,7 @@
 
   function roundShown() {
     loadWatchdog.done();
+    notifySnapshotDataChanged();
     if (foreground.released) return;
     markLoad('round rendered');
     foreground.release();
@@ -5171,6 +5416,16 @@
   }
 
   function renderCandidateProfile(profile) {
+    const allowIdentity = canViewCandidateIdentity(currentUser?.role);
+    const identityBox = document.getElementById('candidate-identity-box');
+    const profileBox = document.getElementById('candidate-profile-box');
+    if (identityBox) identityBox.hidden = !allowIdentity;
+    if (profileBox) profileBox.hidden = !allowIdentity;
+    if (!allowIdentity) {
+      setText('candidate-first-name', '');
+      setText('candidate-national-id', '');
+      return;
+    }
     setText('candidate-first-name', profile.fullName || 'שם לא הוזן');
     setText('candidate-national-id', profile.nationalId
       ? `ת״ז ${profile.nationalId}` : 'תעודת זהות לא הוזנה');
@@ -5289,10 +5544,33 @@
   }
 
   async function applyAppRoute() {
-    const route = candidateRoute();
+    const snapRoute = snapshotRoute();
+    const candRoute = snapRoute ? null : candidateRoute();
     const stationView = document.getElementById('station-view');
     const candidateView = document.getElementById('candidate-view');
-    if (!route) {
+    const snapshotView = document.getElementById('snapshot-view');
+
+    if (snapRoute) {
+      if (!canEvaluate()) {
+        history.replaceState(null, '', `${location.pathname}${location.search}`);
+        if (snapshotView) snapshotView.hidden = true;
+        stationView.hidden = false;
+        candidateView.hidden = true;
+        return;
+      }
+      stationView.hidden = true;
+      candidateView.hidden = true;
+      if (snapshotView) snapshotView.hidden = false;
+      detachCandidateNotes();
+      detachCandidateOperations();
+      destroyCandidateChart();
+      snapshotState.mode = snapRoute.mode;
+      await renderTeamSnapshotView();
+      return;
+    }
+
+    if (snapshotView) snapshotView.hidden = true;
+    if (!candRoute) {
       stationView.hidden = false;
       candidateView.hidden = true;
       detachCandidateNotes();
@@ -5304,7 +5582,7 @@
     stationView.hidden = true;
     candidateView.hidden = false;
     await renderCandidatePicker();
-    if (route.participantId) await loadCandidateDashboard(route.participantId);
+    if (candRoute.participantId) await loadCandidateDashboard(candRoute.participantId);
     else {
       candidateState.participantId = null;
       document.getElementById('candidate-content').hidden = true;
@@ -5344,13 +5622,14 @@
       .map(state => [String(state.participantId), normalizeCandidateRecord(state, { team, participantId: state.participantId })]));
     sizeParticipantGrid(picker, participants.length);
     empty.hidden = participants.length > 0;
+    const allowIdentity = canViewCandidateIdentity(currentUser?.role);
     picker.innerHTML = participants.map(participantId => {
       const candidate = operationalStates.get(participantId) || normalizeCandidateRecord(null, { team, participantId });
       const withdrawn = candidate.status === CANDIDATE_STATUSES.WITHDRAWN;
       return `<button type="button" class="candidate-picker-btn ${candidateState.participantId === participantId ? 'selected' : ''} ${withdrawn ? 'withdrawn' : ''}"
               onclick="selectCandidate('${escHtml(participantId)}')">
               <span class="candidate-picker-number">${escHtml(participantId)}</span>
-              <span class="candidate-picker-name">${escHtml(candidate.fullName || 'שם לא הוזן')}</span>
+              ${allowIdentity ? `<span class="candidate-picker-name">${escHtml(candidate.fullName || 'שם לא הוזן')}</span>` : ''}
               ${withdrawn ? `<span class="candidate-picker-status">נשר · ${escHtml(candidate.reasonLabel)}</span>` : ''}</button>`;
     }).join('');
   }
@@ -5446,7 +5725,7 @@
       return `<div class="candidate-trait">
         <div class="score">${average ? average.value.toFixed(1) : '—'}</div>
         <div class="name">${escHtml(trait.name)}</div>
-        <div class="coverage">${average ? (average.stationCount === 1 ? 'ממוצע של תחנה אחת' : `ממוצע של ${average.stationCount} תחנות`) : 'אין עדיין ציונים שלי'}</div>
+        <div class="coverage">${average ? (average.stationCount === 1 ? 'תחנה אחת' : `${average.stationCount} תחנות`) : 'אין עדיין ציונים שלי'}</div>
       </div>`;
     }).join('');
 
@@ -5584,6 +5863,7 @@
   }
 
   function rebuildCandidateSummary() {
+    invalidateTeamSnapshotCache();
     const pid = candidateState.participantId;
     const stationKey = candidateState.selectedStationKey;
     if (!pid) return;
@@ -5965,6 +6245,696 @@
         }
       }
     });
+  }
+
+  // ═════════ Team Snapshot ("תמונת מצב צוותית") ═════════
+  const snapshotState = {
+    mode: 'station',              // 'station' | 'formation'
+    stationSortBy: STATION_SORT_MODES.AUTO,
+    focusTraitId: 'overall',
+    stationOverride: '',          // '' = התחנה הפתוחה כעת במסך העבודה
+    expandedPid: null,
+    requestToken: 0,
+    stationArrivalsByRace: new Map(),
+    otherStationCache: null,      // { key, races, assessmentsByRace, arrivalsByRace }
+    formationCache: null          // { key, races, assessmentsByRace, arrivalsByRace }
+  };
+
+  function snapshotTeam() {
+    return currentUser?.role === 'admin' ? (selectedTeam || '') : pad2(currentUser?.team || '');
+  }
+
+  function snapshotStation() {
+    return snapshotState.stationOverride || selectedStation || '';
+  }
+
+  function snapshotRoute() {
+    const match = location.hash.match(/^#snapshot(?:\/(station|formation))?(?:\?.*)?$/);
+    return match ? { mode: match[1] === 'formation' ? 'formation' : 'station' } : null;
+  }
+
+  function invalidateTeamSnapshotCache({ resetStationOverride = false } = {}) {
+    snapshotState.formationCache = null;
+    snapshotState.otherStationCache = null;
+    snapshotState.stationArrivalsByRace.clear();
+    if (resetStationOverride) snapshotState.stationOverride = '';
+  }
+
+  function notifySnapshotDataChanged() {
+    if (!snapshotRoute()) return;
+    renderTeamSnapshotView();
+  }
+
+  window.openTeamSnapshot = (mode = 'station') => {
+    closeAppMenu();
+    if (!canEvaluate()) return;
+    const targetMode = mode === 'formation' ? 'formation' : 'station';
+    if (targetMode === 'station') snapshotState.stationOverride = '';
+    const nextHash = targetMode === 'formation' ? 'snapshot/formation' : 'snapshot';
+    if (location.hash === '#' + nextHash) {
+      renderTeamSnapshotView();
+      return;
+    }
+    location.hash = nextHash;
+  };
+
+  window.closeTeamSnapshot = () => {
+    history.pushState(null, '', `${location.pathname}${location.search}`);
+    applyAppRoute();
+  };
+
+  window.switchTeamSnapshotMode = (mode) => {
+    const targetMode = mode === 'formation' ? 'formation' : 'station';
+    snapshotState.expandedPid = null;
+    const nextHash = targetMode === 'formation' ? 'snapshot/formation' : 'snapshot';
+    if (location.hash !== '#' + nextHash) {
+      history.replaceState(null, '', `${location.pathname}${location.search}#${nextHash}`);
+    }
+    snapshotState.mode = targetMode;
+    renderTeamSnapshotView();
+  };
+
+  window.refreshTeamSnapshot = () => {
+    invalidateTeamSnapshotCache();
+    renderTeamSnapshotView({ forceNetwork: true });
+  };
+
+  window.setSnapshotStationSort = (sortId) => {
+    snapshotState.stationSortBy = String(sortId || STATION_SORT_MODES.AUTO);
+    renderTeamSnapshotView();
+  };
+
+  window.setSnapshotFocusTrait = (traitId) => {
+    snapshotState.focusTraitId = String(traitId || 'overall');
+    renderTeamSnapshotView();
+  };
+
+  window.toggleSnapshotCandidate = (pid) => {
+    const key = String(pid || '');
+    snapshotState.expandedPid = snapshotState.expandedPid === key ? null : key;
+    renderTeamSnapshotView();
+  };
+
+  window.onSnapshotTeamChange = async (teamVal) => {
+    if (!isAdmin()) return;
+    snapshotState.expandedPid = null;
+    const mainTeamSel = document.getElementById('team-select');
+    if (mainTeamSel) mainTeamSel.value = teamVal || '';
+    await window.onTeamChange(teamVal);
+  };
+
+  window.onSnapshotStationChange = (stationVal) => {
+    snapshotState.expandedPid = null;
+    snapshotState.stationSortBy = STATION_SORT_MODES.AUTO;
+    snapshotState.otherStationCache = null;
+    snapshotState.stationOverride = (!stationVal || stationVal === selectedStation) ? '' : String(stationVal);
+    renderTeamSnapshotView();
+  };
+
+  function updateSnapshotSyncBadge({ loading = false } = {}) {
+    const badge = document.getElementById('snapshot-sync-badge');
+    if (!badge) return;
+    const hasPending = stationAssessmentsPending.size > 0 ||
+      evaluationPendingVisible ||
+      hasPendingArrivals() ||
+      Object.keys(pendingRepsByRace).length > 0 ||
+      navigator.onLine === false;
+    if (loading) {
+      badge.className = 'snapshot-sync-pill pending';
+      badge.textContent = '⏳ טוען…';
+    } else if (hasPending) {
+      badge.className = 'snapshot-sync-pill pending';
+      badge.textContent = navigator.onLine === false
+        ? '📵 לא מקוון · מוצגים נתוני המכשיר'
+        : '⏳ כולל שינויים הממתינים לקליטה';
+    } else {
+      badge.className = 'snapshot-sync-pill';
+      badge.textContent = '✓ מעודכן';
+    }
+  }
+
+  function renderSnapshotPickers(team, stationId) {
+    setText('snapshot-team-label', team ? Number(team) : '—');
+    const isStation = snapshotState.mode === 'station';
+    const tabStation = document.getElementById('snapshot-tab-station');
+    const tabFormation = document.getElementById('snapshot-tab-formation');
+    tabStation.classList.toggle('active', isStation);
+    tabStation.setAttribute('aria-selected', isStation ? 'true' : 'false');
+    tabFormation.classList.toggle('active', !isStation);
+    tabFormation.setAttribute('aria-selected', !isStation ? 'true' : 'false');
+
+    const teamWrap = document.getElementById('snapshot-team-picker-wrap');
+    const teamSel = document.getElementById('snapshot-team-select');
+    if (isAdmin()) {
+      teamWrap.style.display = '';
+      if (!teamSel.options.length) {
+        const max = APP_CONFIG.maxTeamNumber || 20;
+        teamSel.appendChild(new Option('— בחר צוות —', ''));
+        for (let i = 1; i <= max; i++) teamSel.appendChild(new Option('צוות ' + i, pad2(i)));
+      }
+      teamSel.value = team || '';
+    } else {
+      teamWrap.style.display = 'none';
+    }
+
+    const stationWrap = document.getElementById('snapshot-station-picker-wrap');
+    const stationSel = document.getElementById('snapshot-station-select');
+    const showStationPicker = Boolean(isStation && team);
+    stationWrap.style.display = showStationPicker ? '' : 'none';
+    if (showStationPicker) {
+      const teamData = teamsCache[team] || null;
+      const allIds = catalogStationIds();
+      stationSel.replaceChildren(...allIds.map(id => new Option(`${id} · ${stationDisplayName(id, teamData)}`, id)));
+      if (stationId && allIds.includes(stationId)) stationSel.value = stationId;
+    }
+
+    const contextBar = document.getElementById('snapshot-context-bar');
+    if (contextBar) {
+      contextBar.style.display = (isAdmin() || showStationPicker) ? '' : 'none';
+    }
+  }
+
+  function collectLiveArrivalsMap(races) {
+    const map = new Map();
+    for (const race of races) {
+      if (isGeneralStationRace(race)) continue;
+      const liveEntry = arrivalControllers.get(race.id);
+      if (liveEntry) {
+        map.set(String(race.id), liveEntry.controller.state().arrival);
+      } else if (snapshotState.stationArrivalsByRace.has(String(race.id))) {
+        map.set(String(race.id), snapshotState.stationArrivalsByRace.get(String(race.id)));
+      }
+    }
+    return map;
+  }
+
+  async function ensureStationDataForSnapshot(team, stationId, token) {
+    const isActiveContext = team === selectedTeam && stationId === selectedStation;
+    const teamData = teamsCache[team] || await loadTeamData(team);
+    const st = stationTypeFor(stationId, teamData);
+
+    if (isActiveContext) {
+      if (!raceListSnapshotSeen) return { pendingInitialLoad: true, teamData, st };
+      const races = racesForContext.slice();
+      if (st?.measure === 'place') {
+        const missing = races.filter(r => !isGeneralStationRace(r) &&
+          !arrivalControllers.has(r.id) &&
+          !snapshotState.stationArrivalsByRace.has(String(r.id)));
+        if (missing.length) {
+          const fetched = await gatherEvaluatorArrivalsForRaces(missing);
+          missing.forEach(race => {
+            const state = evaluatorArrivalStateForRace(race, personalArrivalFrom(fetched.get(race.id)));
+            snapshotState.stationArrivalsByRace.set(String(race.id), state);
+          });
+        }
+      }
+      return {
+        pendingInitialLoad: false,
+        teamData,
+        st,
+        races,
+        assessmentsByRace: stationAssessments,
+        arrivalsByRace: collectLiveArrivalsMap(races),
+        liveRepsRaceId: currentRaceId || '',
+        liveRepsByPid: localReps
+      };
+    }
+
+    const cacheKey = `${activeFormationEvent?.id || ''}:${team}:${stationId}`;
+    if (snapshotState.otherStationCache?.key === cacheKey) {
+      return { pendingInitialLoad: false, teamData, st, ...snapshotState.otherStationCache };
+    }
+
+    const constraints = [
+      where('eventId', '==', activeFormationEvent.id),
+      where('team', '==', team),
+      where('station', '==', stationId)
+    ];
+    if (privacyMigrationComplete) {
+      constraints.push(where('evaluationSchemaVersion', '==', EVALUATION_SCHEMA_VERSION));
+    }
+    const snap = await getDocs(query(collection(db, 'races'), ...constraints));
+    const races = [
+      generalStationRace({ eventId: activeFormationEvent.id, team, station: stationId, participantIds: activeTeamParticipantsFor(team) }),
+      ...snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    ];
+    const realPlaceRaces = st?.measure === 'place' ? races.filter(r => !isGeneralStationRace(r)) : [];
+    const [assessmentsByRace, rawArrivals] = await Promise.all([
+      gatherEvaluatorAssessmentsForRaces(races),
+      realPlaceRaces.length ? gatherEvaluatorArrivalsForRaces(realPlaceRaces) : Promise.resolve(new Map())
+    ]);
+    const arrivalsByRace = new Map();
+    realPlaceRaces.forEach(race => {
+      arrivalsByRace.set(String(race.id), evaluatorArrivalStateForRace(race, personalArrivalFrom(rawArrivals.get(race.id))));
+    });
+    const entry = { key: cacheKey, races, assessmentsByRace, arrivalsByRace, liveRepsRaceId: '', liveRepsByPid: {} };
+    if (token === snapshotState.requestToken) snapshotState.otherStationCache = entry;
+    return { pendingInitialLoad: false, teamData, st, ...entry };
+  }
+
+  async function gatherPersonalGeneralNotesForTeam(team, participants) {
+    if (!privateNotesRepository || !team) return new Map();
+    const pids = uniqueParticipantIds(participants || []);
+    const lists = await Promise.all(pids.map(pid => privateNotesRepository.get(team, pid).catch(() => [])));
+    return new Map(pids.map((pid, index) => [String(pid), lists[index] || []]));
+  }
+
+  async function ensureFormationDataForSnapshot(team, token) {
+    const teamData = teamsCache[team] || await loadTeamData(team);
+    const cacheKey = `${activeFormationEvent?.id || ''}:${team}`;
+    let base = snapshotState.formationCache?.key === cacheKey ? snapshotState.formationCache : null;
+    if (!base) {
+      const candidateIds = uniqueParticipantIds([
+        ...(teamData?.participants || []),
+        ...(candidatesByTeam.get(team) || []).map(c => c.participantId)
+      ]);
+      const [races, generalNotesByPid] = await Promise.all([
+        queryTeamRaces(team),
+        gatherPersonalGeneralNotesForTeam(team, candidateIds)
+      ]);
+      const placeRaces = races.filter(race => !isGeneralStationRace(race) && stationTypeFor(race.station, teamData)?.measure === 'place');
+      const [assessmentsByRace, rawArrivals] = await Promise.all([
+        gatherEvaluatorAssessmentsForRaces(races),
+        placeRaces.length ? gatherEvaluatorArrivalsForRaces(placeRaces) : Promise.resolve(new Map())
+      ]);
+      const arrivalsByRace = new Map();
+      placeRaces.forEach(race => {
+        arrivalsByRace.set(String(race.id), evaluatorArrivalStateForRace(race, personalArrivalFrom(rawArrivals.get(race.id))));
+      });
+      base = { key: cacheKey, races, assessmentsByRace, arrivalsByRace, generalNotesByPid };
+      if (token === snapshotState.requestToken) snapshotState.formationCache = base;
+    }
+
+    // מיזוג המצב החי בזיכרון של התחנה הפתוחה כעת (ציונים, הגעות והקשות ממתינות) בלי קריאות רשת נוספות
+    const racesById = new Map(base.races.map(r => [String(r.id), r]));
+    const assessmentsByRace = new Map(base.assessmentsByRace);
+    const arrivalsByRace = new Map(base.arrivalsByRace);
+
+    if (team === selectedTeam && racesForContext.length) {
+      racesForContext.forEach(race => racesById.set(String(race.id), race));
+      stationAssessments.forEach((assessment, raceId) => assessmentsByRace.set(String(raceId), assessment));
+      racesForContext.forEach(race => {
+        if (!isGeneralStationRace(race) && arrivalControllers.has(race.id)) {
+          arrivalsByRace.set(String(race.id), arrivalControllers.get(race.id).controller.state().arrival);
+        }
+      });
+    }
+
+    return {
+      teamData,
+      races: [...racesById.values()],
+      assessmentsByRace,
+      arrivalsByRace,
+      generalNotesByPid: base.generalNotesByPid || new Map(),
+      liveRepsRaceId: team === selectedTeam ? (currentRaceId || '') : '',
+      liveRepsByPid: team === selectedTeam ? localReps : {}
+    };
+  }
+
+  function snapshotCandidateHeadingHtml(row, allowIdentity) {
+    if (allowIdentity) {
+      return `<span class="snapshot-pid">#${escHtml(row.participantId)}</span>
+              <span class="snapshot-name">${escHtml(row.fullName || 'שם לא הוזן')}</span>`;
+    }
+    return `<span class="snapshot-pid">מועמד #${escHtml(row.participantId)}</span>`;
+  }
+
+  function renderStationRowHtml(row, snap) {
+    const expanded = snapshotState.expandedPid === row.participantId;
+    const allowIdentity = canViewCandidateIdentity(currentUser?.role);
+    const rankClass = row.rank === 1 ? 'top-1' : (row.rank == null ? 'unranked' : '');
+    const chips = [];
+    if (row.withdrawn) {
+      chips.push(`<span class="snapshot-chip danger">נשר${row.reasonLabel ? ' · ' + escHtml(row.reasonLabel) : ''}</span>`);
+    }
+    if (row.unrankedReason) {
+      chips.push(`<span class="snapshot-chip warn">${escHtml(row.unrankedReason)}</span>`);
+    }
+    if (!row.unrankedReason || row.hasScore) {
+      row.paramScores.forEach(param => {
+        if (param.score != null) {
+          chips.push(`<span class="snapshot-chip">${escHtml(param.name)}: <strong>${escHtml(String(param.score))}</strong></span>`);
+        } else if (snap.params.length > 1 && row.hasScore) {
+          chips.push(`<span class="snapshot-chip warn">${escHtml(param.name)}: חסר</span>`);
+        }
+      });
+    }
+    if (row.hasMeasure) {
+      const sub = row.measureSummary.subDisplay ? ` · ${row.measureSummary.subDisplay}` : '';
+      chips.push(`<span class="snapshot-chip measure">${escHtml(row.measureSummary.display + sub)}</span>`);
+    }
+    if (row.commentCount > 0) {
+      chips.push(`<span class="snapshot-chip">💬 ${row.commentCount}</span>`);
+    }
+
+    let primaryVal = '—';
+    let primarySub = '';
+    if (snap.effectiveSort === STATION_SORT_MODES.MEASURE) {
+      if (row.hasMeasure) {
+        primaryVal = formatMetric(row.measureSummary.primaryValue);
+        primarySub = snap.measure === 'place'
+          ? (row.measureSummary.unitLabel || (snap.roundCount > 1 ? 'מיקום ממוצע בסבבים' : 'מקום'))
+          : snap.measureLabel;
+      } else if (row.hasScore) {
+        primaryVal = formatMetric(row.traitMean);
+      }
+    } else if (snap.effectiveSort.startsWith('trait:')) {
+      const tId = snap.effectiveSort.slice('trait:'.length);
+      if (row.scores[tId] != null) {
+        primaryVal = formatMetric(row.scores[tId]);
+      }
+    } else if (row.hasScore) {
+      primaryVal = formatMetric(row.traitMean);
+    } else if (row.hasMeasure) {
+      primaryVal = formatMetric(row.measureSummary.primaryValue);
+      primarySub = snap.measure === 'place'
+        ? (row.measureSummary.unitLabel || (snap.roundCount > 1 ? 'מיקום ממוצע בסבבים' : 'מקום'))
+        : snap.measureLabel;
+    }
+
+    let detailHtml = '';
+    if (expanded) {
+      const paramLines = snap.params.map(param => {
+        const s = row.scores[param.id];
+        return `<div class="snapshot-detail-row">
+          <span>${escHtml(param.name)}</span>
+          <strong>${s != null ? `${escHtml(String(s))} / 7` : 'טרם ניתן ציון'}</strong>
+        </div>`;
+      }).join('');
+      const roundLines = row.roundDetails
+        .filter(r => r.place != null || r.measurement != null)
+        .map(r => {
+          const roundTitle = r.round > 0 ? `סבב ${r.round}` : 'ללא סבבים';
+          const valText = snap.measure === 'place'
+            ? `מקום ${r.place} מתוך ${r.placedCount}`
+            : `${r.measurement} ${snap.measureLabel}`;
+          return `<div class="snapshot-detail-row"><span>${escHtml(roundTitle)}</span><strong>${escHtml(valText)}</strong></div>`;
+        }).join('');
+      const notesLines = row.comments.length
+        ? `<div class="snapshot-detail-row" style="display:block">
+             <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">ההערות שלי בתחנה זו:</div>
+             ${row.comments.map(c => `<div style="margin-top:3px">• ${escHtml(c.text)}</div>`).join('')}
+           </div>`
+        : '';
+      const emptyDetail = (!paramLines && !roundLines && !notesLines)
+        ? '<div style="color:var(--text-muted); font-size:12px">טרם הוזנו נתונים למועמד זה בתחנה.</div>'
+        : '';
+
+      detailHtml = `<div class="snapshot-detail">
+        <div class="snapshot-detail-grid">${paramLines}${roundLines}${notesLines}${emptyDetail}</div>
+        <div style="display:flex; justify-content:flex-end">
+          <button type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:12px"
+                  onclick="openCandidateDashboard('${escHtml(row.participantId)}')">👤 פתח כרטיס מועמד מלא</button>
+        </div>
+      </div>`;
+    }
+
+    return `<div class="snapshot-item ${row.withdrawn ? 'is-withdrawn' : ''} ${expanded ? 'expanded' : ''}">
+      <button type="button" class="snapshot-row" aria-expanded="${expanded}"
+              onclick="toggleSnapshotCandidate('${escHtml(row.participantId)}')">
+        <span class="snapshot-rank ${rankClass}">${escHtml(row.rankLabel)}</span>
+        <span class="snapshot-who">
+          <span class="snapshot-who-line">${snapshotCandidateHeadingHtml(row, allowIdentity)}</span>
+          <span class="snapshot-chips">${chips.join('')}</span>
+        </span>
+        <span class="snapshot-primary">
+          <span class="snapshot-score-box">
+            <span class="snapshot-score-val">${escHtml(primaryVal)}</span>
+            ${primarySub ? `<span class="snapshot-score-sub">${escHtml(primarySub)}</span>` : ''}
+          </span>
+          <span class="snapshot-chevron" aria-hidden="true">▾</span>
+        </span>
+      </button>
+      ${detailHtml}
+    </div>`;
+  }
+
+  function renderFormationRowHtml(row, snap) {
+    const expanded = snapshotState.expandedPid === row.participantId;
+    const allowIdentity = canViewCandidateIdentity(currentUser?.role);
+    const rankClass = row.rank === 1 ? 'top-1' : (row.rank == null ? 'unranked' : '');
+    const chips = [];
+    if (row.withdrawn) {
+      chips.push(`<span class="snapshot-chip danger">נשר${row.reasonLabel ? ' · ' + escHtml(row.reasonLabel) : ''}</span>`);
+    }
+    if (row.unrankedReason) {
+      chips.push(`<span class="snapshot-chip warn">${escHtml(row.unrankedReason)}</span>`);
+    } else {
+      chips.push(`<span class="snapshot-chip ${row.partialCoverage ? 'warn' : ''}">${escHtml(row.coverageLabel)}${row.partialCoverage ? ' · חלקי' : ''}</span>`);
+    }
+    if (row.generalNoteCount > 0) {
+      chips.push(`<span class="snapshot-chip">🗒 ${row.generalNoteCount}</span>`);
+    }
+
+    const primaryVal = row.rankingValue != null ? formatMetric(row.rankingValue) : '—';
+
+    let detailHtml = '';
+    if (expanded) {
+      const traitPills = snap.traits
+        .filter(trait => row.traitAverages[trait.id] != null)
+        .map(trait => {
+          const info = row.traitAverages[trait.id];
+          return `<span class="snapshot-chip">${escHtml(trait.name)}: <strong>${escHtml(formatMetric(info.value))}</strong> (${info.stationCount})</span>`;
+        }).join('');
+      const traitBlock = traitPills
+        ? `<div style="display:flex; flex-wrap:wrap; gap:5px">${traitPills}</div>`
+        : '';
+
+      const stationLines = row.stations.length
+        ? row.stations.map(st => {
+            const parts = [];
+            if (snap.focusTraitId !== 'overall' && st.focusedTraitScore != null) {
+              parts.push(`ציון במדד: ${st.focusedTraitScore}`);
+            } else if (st.stationScore != null) {
+              parts.push(`ציון תחנה: ${formatMetric(st.stationScore)}`);
+            }
+            if (st.measureText) parts.push(st.measureText);
+            return `<div class="snapshot-detail-row">
+              <span><strong>${escHtml(st.name)}</strong> <small style="color:var(--text-muted)">(תחנה ${Number(st.stationId) || escHtml(st.stationId)})</small></span>
+              <span>${escHtml(parts.join(' · ') || 'ללא ציון')}</span>
+            </div>`;
+          }).join('')
+        : '<div style="color:var(--text-muted); font-size:12px">טרם הוזנו הערכות תחנה למועמד זה בגיבוש.</div>';
+
+      const generalNotesLines = row.generalNotes.length
+        ? `<div class="snapshot-detail-row" style="display:block">
+             <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">ההערות הכלליות שלי בגיבוש:</div>
+             ${row.generalNotes.map(note => `<div style="margin-top:3px">• ${escHtml(note.text)}</div>`).join('')}
+           </div>`
+        : '';
+
+      detailHtml = `<div class="snapshot-detail">
+        ${traitBlock}
+        <div class="snapshot-detail-grid">${stationLines}${generalNotesLines}</div>
+        <div style="display:flex; justify-content:flex-end">
+          <button type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:12px"
+                  onclick="openCandidateDashboard('${escHtml(row.participantId)}')">👤 פתח כרטיס מועמד מלא</button>
+        </div>
+      </div>`;
+    }
+
+    return `<div class="snapshot-item ${row.withdrawn ? 'is-withdrawn' : ''} ${expanded ? 'expanded' : ''}">
+      <button type="button" class="snapshot-row" aria-expanded="${expanded}"
+              onclick="toggleSnapshotCandidate('${escHtml(row.participantId)}')">
+        <span class="snapshot-rank ${rankClass}">${escHtml(row.rankLabel)}</span>
+        <span class="snapshot-who">
+          <span class="snapshot-who-line">${snapshotCandidateHeadingHtml(row, allowIdentity)}</span>
+          <span class="snapshot-chips">${chips.join('')}</span>
+        </span>
+        <span class="snapshot-primary">
+          <span class="snapshot-score-box">
+            <span class="snapshot-score-val">${escHtml(primaryVal)}</span>
+          </span>
+          <span class="snapshot-chevron" aria-hidden="true">▾</span>
+        </span>
+      </button>
+      ${detailHtml}
+    </div>`;
+  }
+
+  function populateSnapshotLists(snap, rowRenderer) {
+    const rankedList = document.getElementById('snapshot-ranked-list');
+    const rankedEmpty = document.getElementById('snapshot-ranked-empty');
+    const unrankedWrap = document.getElementById('snapshot-unranked-wrap');
+    const unrankedTitle = document.getElementById('snapshot-unranked-title');
+    const unrankedList = document.getElementById('snapshot-unranked-list');
+    const withdrawnWrap = document.getElementById('snapshot-withdrawn-wrap');
+    const withdrawnTitle = document.getElementById('snapshot-withdrawn-title');
+    const withdrawnList = document.getElementById('snapshot-withdrawn-list');
+
+    rankedList.innerHTML = snap.ranked.map(row => rowRenderer(row, snap)).join('');
+    rankedEmpty.hidden = snap.ranked.length > 0;
+
+    unrankedWrap.hidden = snap.unranked.length === 0;
+    if (snap.unranked.length > 0) {
+      unrankedTitle.textContent = `טרם דורגו בתצוגה זו (${snap.unranked.length})`;
+      unrankedList.innerHTML = snap.unranked.map(row => rowRenderer(row, snap)).join('');
+    } else {
+      unrankedList.innerHTML = '';
+    }
+
+    withdrawnWrap.hidden = snap.withdrawn.length === 0;
+    if (snap.withdrawn.length > 0) {
+      withdrawnTitle.textContent = `הודחו / נשרו מהגיבוש (${snap.withdrawn.length})`;
+      withdrawnList.innerHTML = snap.withdrawn.map(row => rowRenderer(row, snap)).join('');
+    } else {
+      withdrawnList.innerHTML = '';
+    }
+  }
+
+  async function renderTeamSnapshotView() {
+    const route = snapshotRoute();
+    if (!route || !canEvaluate()) return;
+    snapshotState.mode = route.mode;
+    const team = snapshotTeam();
+    const stationId = snapshotStation();
+    renderSnapshotPickers(team, stationId);
+
+    const loadingBox = document.getElementById('snapshot-loading-box');
+    const errorBox = document.getElementById('snapshot-error-box');
+    const bodyBox = document.getElementById('snapshot-body');
+    const pillsBar = document.getElementById('snapshot-filter-pills');
+    const basisBox = document.getElementById('snapshot-basis');
+    const compareBtn = document.getElementById('snapshot-compare-chart-btn');
+    if (compareBtn) compareBtn.hidden = true;
+
+    if (!activeFormationEvent || !team) {
+      loadingBox.hidden = false;
+      loadingBox.textContent = !activeFormationEvent
+        ? 'אין אירוע גיבוש פעיל.'
+        : 'יש לבחור צוות כדי להציג תמונת מצב.';
+      errorBox.hidden = true;
+      bodyBox.hidden = true;
+      pillsBar.innerHTML = '';
+      basisBox.innerHTML = '';
+      updateSnapshotSyncBadge();
+      if (typeof loadWatchdog !== 'undefined') loadWatchdog.done();
+      return;
+    }
+
+    const token = ++snapshotState.requestToken;
+    errorBox.hidden = true;
+
+    try {
+      if (snapshotState.mode === 'station') {
+        if (!stationId) {
+          loadingBox.hidden = false;
+          loadingBox.textContent = 'בחר תחנה להצגה.';
+          bodyBox.hidden = true;
+          return;
+        }
+        const isCachedOrLive = (team === selectedTeam && stationId === selectedStation && raceListSnapshotSeen) ||
+          snapshotState.otherStationCache?.key === `${activeFormationEvent.id}:${team}:${stationId}`;
+        if (!isCachedOrLive) {
+          loadingBox.hidden = false;
+          loadingBox.textContent = '⏳ טוען את נתוני התחנה…';
+          bodyBox.hidden = true;
+          updateSnapshotSyncBadge({ loading: true });
+        }
+
+        const data = await ensureStationDataForSnapshot(team, stationId, token);
+        if (token !== snapshotState.requestToken || !snapshotRoute() || snapshotState.mode !== 'station') return;
+        if (data.pendingInitialLoad) {
+          loadingBox.hidden = false;
+          loadingBox.textContent = '⏳ טוען את נתוני התחנה…';
+          bodyBox.hidden = true;
+          updateSnapshotSyncBadge({ loading: true });
+          return;
+        }
+
+        const snap = buildStationSnapshot({
+          team,
+          stationId,
+          stationType: data.st,
+          teamParticipants: data.teamData?.participants || [],
+          candidates: candidatesByTeam.get(team) || [],
+          races: data.races,
+          assessmentsByRace: data.assessmentsByRace,
+          arrivalsByRace: data.arrivalsByRace,
+          liveRepsRaceId: data.liveRepsRaceId,
+          liveRepsByPid: data.liveRepsByPid,
+          evaluatorUid: currentUser.uid,
+          sortBy: snapshotState.stationSortBy,
+          showIdentity: canViewCandidateIdentity(currentUser?.role)
+        });
+
+        loadingBox.hidden = true;
+        bodyBox.hidden = false;
+        updateSnapshotSyncBadge({ loading: false });
+
+        if (compareBtn) {
+          compareBtn.hidden = !(team === selectedTeam && stationId === selectedStation &&
+            !snap.roundless && snap.roundCount > 0 && (snap.measure === 'place' || snap.measure === 'reps'));
+        }
+
+        pillsBar.style.display = snap.availableSorts.length > 1 ? 'flex' : 'none';
+        pillsBar.innerHTML = snap.availableSorts.length > 1
+          ? snap.availableSorts.map(opt => `<button type="button" class="snapshot-pill ${snap.effectiveSort === opt.id ? 'active' : ''}"
+              onclick="setSnapshotStationSort('${escHtml(opt.id)}')">מיון: ${escHtml(opt.label)}</button>`).join('')
+          : '';
+
+        const roundMeta = snap.roundless ? 'ללא סבבים' : (snap.roundCount ? `${snap.roundCount} סבבים` : 'טרם נפתח סבב');
+        basisBox.innerHTML = `<span><strong>${escHtml(snap.stationName)}</strong> (${escHtml(roundMeta)}) · ${escHtml(snap.basisDescription)}</span>
+          <span>דורגו <strong>${snap.counts.ranked}</strong> מתוך <strong>${snap.counts.active}</strong> פעילים</span>`;
+
+        populateSnapshotLists(snap, renderStationRowHtml);
+        if (typeof loadWatchdog !== 'undefined') loadWatchdog.done();
+        return;
+      }
+
+      // mode === 'formation'
+      const hasCachedFormation = snapshotState.formationCache?.key === `${activeFormationEvent.id}:${team}`;
+      if (!hasCachedFormation) {
+        loadingBox.hidden = false;
+        loadingBox.textContent = '⏳ טוען את נתוני הצוות בגיבוש…';
+        bodyBox.hidden = true;
+        updateSnapshotSyncBadge({ loading: true });
+      }
+
+      const data = await ensureFormationDataForSnapshot(team, token);
+      if (token !== snapshotState.requestToken || !snapshotRoute() || snapshotState.mode !== 'formation') return;
+
+      const snap = buildFormationSnapshot({
+        team,
+        stationMap: data.teamData?.stationMap || {},
+        catalogTypes: stationTypes,
+        stationTypeForRace: race => stationTypeFor(race.station, data.teamData),
+        teamParticipants: data.teamData?.participants || [],
+        candidates: candidatesByTeam.get(team) || [],
+        races: data.races,
+        assessmentsByRace: data.assessmentsByRace,
+        arrivalsByRace: data.arrivalsByRace,
+        generalNotesByPid: data.generalNotesByPid,
+        liveRepsRaceId: data.liveRepsRaceId,
+        liveRepsByPid: data.liveRepsByPid,
+        evaluatorUid: currentUser.uid,
+        focusTraitId: snapshotState.focusTraitId,
+        showIdentity: canViewCandidateIdentity(currentUser?.role)
+      });
+
+      loadingBox.hidden = true;
+      bodyBox.hidden = false;
+      updateSnapshotSyncBadge({ loading: false });
+
+      const filterOptions = [{ id: 'overall', name: 'כללי' }, ...snap.traits];
+      pillsBar.style.display = 'flex';
+      pillsBar.innerHTML = filterOptions.map(opt => `<button type="button" class="snapshot-pill ${snap.focusTraitId === opt.id ? 'active' : ''}"
+        onclick="setSnapshotFocusTrait('${escHtml(opt.id)}')">${escHtml(opt.name)}</button>`).join('');
+
+      basisBox.innerHTML = `<span>${escHtml(snap.basisDescription)}</span>
+        <span>דורגו <strong>${snap.counts.ranked}</strong> מתוך <strong>${snap.counts.active}</strong> פעילים</span>`;
+
+      populateSnapshotLists(snap, renderFormationRowHtml);
+      if (typeof loadWatchdog !== 'undefined') loadWatchdog.done();
+    } catch (error) {
+      if (token !== snapshotState.requestToken) return;
+      loadingBox.hidden = true;
+      bodyBox.hidden = true;
+      errorBox.hidden = false;
+      setText('snapshot-error-text', 'לא ניתן לטעון את תמונת המצב כרגע: ' + errorText(error));
+      updateSnapshotSyncBadge({ loading: false });
+      if (typeof loadWatchdog !== 'undefined') loadWatchdog.done();
+    }
   }
 
   // ═════════ Toast ═════════

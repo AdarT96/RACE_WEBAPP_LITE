@@ -6,8 +6,9 @@ import {
   STATUS_EVENT_SCHEMA_VERSION,
   candidateKey, candidateRosterIssues, dropoutReasonLabel, isDropoutReason,
   normalizeCandidateRecord, normalizeCandidateProfile, CANDIDATE_PROFILE_FIELDS,
-  normalizeRecommendation, padTeam
+  normalizeRecommendation, padTeam, redactCandidateIdentity
 } from './formation-operations-model.js';
+import { canViewCandidateIdentity } from './roles.js';
 
 export function createFormationOperationsRepository(db, user) {
   const uid = String(user?.uid || '');
@@ -36,14 +37,18 @@ export function createFormationOperationsRepository(db, user) {
     return snapshot.exists() ? { id: snapshot.id, ...snapshot.data() } : null;
   }
 
+  const filterIdentity = record => canViewCandidateIdentity(user?.role)
+    ? record
+    : redactCandidateIdentity(record);
+
   async function getCandidate(eventId, team, participantId) {
     const snapshot = await getDoc(candidateRef(eventId, team, participantId));
-    return normalizeCandidateRecord(snapshot.exists() ? snapshot.data() : null, { team, participantId });
+    return filterIdentity(normalizeCandidateRecord(snapshot.exists() ? snapshot.data() : null, { team, participantId }));
   }
 
   function subscribeCandidate(eventId, team, participantId, onValue, onError) {
     return onSnapshot(candidateRef(eventId, team, participantId), snapshot => {
-      onValue(normalizeCandidateRecord(snapshot.exists() ? snapshot.data() : null, { team, participantId }));
+      onValue(filterIdentity(normalizeCandidateRecord(snapshot.exists() ? snapshot.data() : null, { team, participantId })));
     }, onError);
   }
 

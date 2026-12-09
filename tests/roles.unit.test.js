@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import {
   ROLES, canControlSession, canEvaluate, canManageFormation,
   canManageSchedule, canRecommendDropout, canViewSchedule, destinationForRole, profileForActiveEvent,
-  roleNeedsTeam, roleLabel, isKnownRole, canManageIntake, EVENT_STAFF_ROLES
+  roleNeedsTeam, roleLabel, isKnownRole, canManageIntake, canViewCandidateIdentity, EVENT_STAFF_ROLES
 } from '../frontend/js/roles.js';
+import { CLEARANCE_STATUSES, redactCandidateIdentity } from '../frontend/js/formation-operations-model.js';
 
 test('formation commander is global and routes only to the operational dashboard', () => {
   assert.equal(roleNeedsTeam(ROLES.FORMATION_COMMANDER), false);
@@ -90,4 +91,37 @@ test('an adjutant staffed in the active event resolves without a team', () => {
     ...profile, role:ROLES.ADJUTANT, team:null, activeEventId:'event-2', eventAccess:true
   });
   assert.equal(profileForActiveEvent(profile, pointer, { active:false, role:ROLES.ADJUTANT, team:'' }).eventAccess, false);
+});
+
+test('candidate personal and medical identity is restricted to admin, formation commander, and adjutant', () => {
+  assert.equal(canViewCandidateIdentity(ROLES.ADMIN), true);
+  assert.equal(canViewCandidateIdentity(ROLES.FORMATION_COMMANDER), true);
+  assert.equal(canViewCandidateIdentity(ROLES.ADJUTANT), true);
+  assert.equal(canViewCandidateIdentity(ROLES.EVALUATOR), false);
+  assert.equal(canViewCandidateIdentity(ROLES.OPERATOR), false);
+  assert.equal(canViewCandidateIdentity(''), false);
+
+  const redacted = redactCandidateIdentity({
+    participantId: '101',
+    team: '01',
+    firstName: 'נועם לוי',
+    fullName: 'נועם לוי',
+    nationalId: '031687494',
+    emergencyContactPhone: '0501234567',
+    doctorClearance: CLEARANCE_STATUSES.FIT,
+    medicClearance: CLEARANCE_STATUSES.UNFIT,
+    status: 'withdrawn',
+    reasonCode: 'medical',
+    reasonLabel: 'רפואי'
+  });
+  assert.equal(redacted.participantId, '101');
+  assert.equal(redacted.team, '01');
+  assert.equal(redacted.status, 'withdrawn');
+  assert.equal(redacted.reasonLabel, 'רפואי');
+  assert.equal(redacted.firstName, '');
+  assert.equal(redacted.fullName, '');
+  assert.equal(redacted.nationalId, '');
+  assert.equal(redacted.emergencyContactPhone, '');
+  assert.equal(redacted.doctorClearance, CLEARANCE_STATUSES.PENDING);
+  assert.equal(redacted.medicClearance, CLEARANCE_STATUSES.PENDING);
 });
