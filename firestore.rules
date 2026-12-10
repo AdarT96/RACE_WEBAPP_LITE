@@ -73,6 +73,18 @@ service cloud.firestore {
       return isApprovedRole('formation_commander');
     }
 
+    // קריאת הערכות והערות על־ידי מפקד הגיבוש באירוע הפעיל בלבד (לגיבוש חוות דעת
+    // בכרטיס המועמד). קורא את settings/activeEvent פעם אחת כדי לשמור על תקציב הביטויים.
+    function commanderReadsActiveEvent(eventId) {
+      let pointer = activePointer();
+      return signedIn() && eventId is string && eventId != '' &&
+        pointer.get('status', '') == 'active' &&
+        pointer.get('eventId', '') == eventId &&
+        approvedRoleIn('formation_commander', pointer) &&
+        exists(/databases/$(database)/documents/events/$(eventId)) &&
+        get(/databases/$(database)/documents/events/$(eventId)).data.status == 'active';
+    }
+
     function isOwnTeam(team) {
       return signedIn() && ownTeamIn(team, activePointer());
     }
@@ -155,8 +167,11 @@ service cloud.firestore {
           'uid', 'name', 'email', 'role', 'team', 'approved', 'createdAt'
         ]) &&
         request.resource.data.keys().hasOnly([
-          'uid', 'name', 'email', 'role', 'team', 'approved', 'createdAt'
+          'uid', 'name', 'email', 'role', 'team', 'approved', 'createdAt', 'shadowing'
         ]) &&
+        (!request.resource.data.keys().hasAny(['shadowing']) ||
+         (request.resource.data.shadowing is bool &&
+          (request.resource.data.role == 'evaluator' || request.resource.data.shadowing == false))) &&
         request.resource.data.uid == request.auth.uid &&
         request.resource.data.name is string && request.resource.data.name.size() > 0 &&
         request.resource.data.name.size() <= 200 &&
@@ -315,7 +330,8 @@ service cloud.firestore {
             : validInitialArrivalRevision();
         }
 
-        allow read: if isAdmin() || ownsArrivalDocument();
+        allow read: if isAdmin() || ownsArrivalDocument() ||
+          commanderReadsActiveEvent(parentRace().get('eventId', ''));
         allow create: if catalogAwareWrite(parentRace().get('eventId', '')) && validInitialArrivalRevision() && (isAdmin() ||
           (ownsArrivalDocument() && validArrivalShape() &&
            request.resource.data.createdAt == request.time));
@@ -353,7 +369,8 @@ service cloud.firestore {
             request.resource.data.updatedAt == request.time;
         }
 
-        allow read: if isAdmin() || ownsAssessmentDocument();
+        allow read: if isAdmin() || ownsAssessmentDocument() ||
+          commanderReadsActiveEvent(parentRace().get('eventId', ''));
         allow create: if catalogAwareWrite(parentRace().get('eventId', '')) && (isAdmin() ||
           (ownsAssessmentDocument() && validAssessmentShape() &&
            request.resource.data.createdAt == request.time));
@@ -1091,7 +1108,7 @@ service cloud.firestore {
             data.schemaVersion == 1 && data.updatedAt == request.time;
         }
 
-        allow read: if isAdmin() || ownSummaryId();
+        allow read: if isAdmin() || ownSummaryId() || commanderReadsActiveEvent(eventId);
         allow create, update: if isActiveEvent(eventId) && ownSummaryId() &&
           isOwnTeam(summaryId.split('_')[0]) && validSummary();
         allow delete: if purgeableEvent(eventId);
@@ -1122,8 +1139,8 @@ service cloud.firestore {
             data.updatedAt == request.time;
         }
 
-        allow get: if isAdmin() || ownEvaluationId();
-        allow list: if isAdmin() ||
+        allow get: if isAdmin() || ownEvaluationId() || commanderReadsActiveEvent(eventId);
+        allow list: if isAdmin() || commanderReadsActiveEvent(eventId) ||
           (isApprovedRole('evaluator') && resource.data.evaluatorUid == request.auth.uid &&
            isOwnTeam(resource.data.team));
         allow create: if isActiveEvent(eventId) && ownEvaluationId() && validStationEvaluation() &&
@@ -1231,9 +1248,12 @@ service cloud.firestore {
             'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
           ]) &&
           request.resource.data.keys().hasOnly([
-            'eventId', 'uid', 'displayName', 'role', 'team', 'active',
+            'eventId', 'uid', 'displayName', 'role', 'team', 'active', 'shadowing',
             'createdAt', 'createdBy', 'updatedAt', 'updatedBy'
           ]) &&
+          (!request.resource.data.keys().hasAny(['shadowing']) ||
+           (request.resource.data.shadowing is bool &&
+            (request.resource.data.role == 'evaluator' || request.resource.data.shadowing == false))) &&
           request.resource.data.eventId == eventId && request.resource.data.uid == staffUid &&
           request.resource.data.displayName is string && request.resource.data.displayName.size() <= 100 &&
           request.resource.data.role in ['operator', 'evaluator', 'formation_commander', 'adjutant'] &&
@@ -1273,7 +1293,7 @@ service cloud.firestore {
       // formation comes from the path, so the same candidate number in another
       // formation is a different document and never inherits old notes.
       match /generalNotes/{noteId} {
-        allow read: if isAdmin();
+        allow read: if isAdmin() || commanderReadsActiveEvent(eventId);
         allow create, update: if false;
         allow delete: if purgeableEvent(eventId);
 
@@ -1303,7 +1323,7 @@ service cloud.firestore {
               request.resource.data.updatedAt == request.time;
           }
 
-          allow read: if isAdmin() || ownsPrivateNotes();
+          allow read: if isAdmin() || ownsPrivateNotes() || commanderReadsActiveEvent(eventId);
           allow create: if isAdmin() ||
             (ownsPrivateNotes() && validPrivateNotesShape() &&
              request.resource.data.createdAt == request.time);

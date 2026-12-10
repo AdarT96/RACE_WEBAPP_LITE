@@ -573,6 +573,144 @@ function lookupGeneralNotes(generalNotesByPid, participantId) {
   return normalizeNotes(raw);
 }
 
+function raceHasAnyEvaluatorData(race, effectiveAssessments, arrivalsByRace) {
+  const raceId = String(race?.id ?? '');
+  const assessment = effectiveAssessments?.get?.(raceId) || effectiveAssessments?.[raceId];
+  const entries = Object.values(assessment?.entries || {});
+  const hasEntryData = entries.some(entry =>
+    Object.keys(entry?.scores || {}).length > 0 ||
+    entry?.measurement != null ||
+    (Array.isArray(entry?.comments) && entry.comments.length > 0)
+  );
+  if (hasEntryData) return true;
+  if (Array.isArray(race?.tags) && race.tags.some(tag =>
+    Object.keys(tag?.scores || {}).length > 0 ||
+    (Array.isArray(tag?.comments) && tag.comments.length > 0)
+  )) return true;
+  const arrival = arrivalsByRace?.get?.(raceId) || arrivalsByRace?.[raceId];
+  return Array.isArray(arrival?.order) && arrival.order.length > 0;
+}
+
+function collectVisitedStations({ races = [], effectiveAssessments, arrivalsByRace, stationTypeForRace }) {
+  const byStation = new Map();
+  (Array.isArray(races) ? races : []).forEach(race => {
+    const stationId = String(race?.station ?? '').trim();
+    if (!stationId) return;
+    if (!byStation.has(stationId)) byStation.set(stationId, []);
+    byStation.get(stationId).push(race);
+  });
+
+  const visitedStationIds = new Set();
+  const visitedNumericStations = [];
+
+  [...byStation.keys()]
+    .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b))
+    .forEach(stationId => {
+      const stationRaces = sortedStationRaces(byStation.get(stationId));
+      const realRaces = stationRaces.filter(race => !isGeneralStationRace(race));
+      const hasRealRound = realRaces.length > 0;
+      const hasData = stationRaces.some(race => raceHasAnyEvaluatorData(race, effectiveAssessments, arrivalsByRace));
+      if (!hasRealRound && !hasData) return;
+
+      visitedStationIds.add(stationId);
+      const stationType = stationTypeForRace(stationRaces[0]) || null;
+      const typeId = String(stationType?.id || stationId);
+      const stationName = String(stationType?.name || (stationId ? `תחנה ${Number(stationId) || stationId}` : ''));
+      const params = normalizeStationParams(stationType);
+      const measure = String(stationType?.measure || 'none');
+      const measureLabel = measure === 'place'
+        ? 'סדר הגעה'
+        : (measure === 'reps' ? String(stationType?.measureLabel || 'מספר חזרות') : '');
+      const requiresTraitScores = params.length > 0;
+      const requiresQuantitativeOnly = !requiresTraitScores && (measure === 'place' || measure === 'reps');
+      if (!requiresTraitScores && !requiresQuantitativeOnly) return;
+
+      visitedNumericStations.push({
+        key: `${stationId}:${typeId}`,
+        stationId,
+        typeId,
+        name: stationName,
+        params,
+        measure,
+        measureLabel,
+        requiresTraitScores,
+        requiresQuantitativeOnly,
+        stationRaces,
+        realRaces
+      });
+    });
+
+  const visitedRaces = (Array.isArray(races) ? races : []).filter(race =>
+    visitedStationIds.has(String(race?.station ?? '').trim())
+  );
+  return { visitedRaces, visitedNumericStations };
+}
+
+function findCandidateMissingNumericStations({
+  participantId,
+  visitedNumericStations,
+  effectiveAssessments,
+  arrivalsByRace,
+  evaluatorUid
+}) {
+  const pid = String(participantId || '');
+  const missing = [];
+  for (const vs of visitedNumericStations) {
+    if (vs.requiresTraitScores) {
+      const entry = stationAssessmentEntry({
+        races: vs.stationRaces,
+        assessmentsByRace: effectiveAssessments,
+        participantId: pid,
+        evaluatorUid
+      });
+      const missingParams = vs.params.filter(param => entry.scores[param.id] == null);
+      if (missingParams.length > 0) {
+        missing.push({
+          key: vs.key,
+          stationId: vs.stationId,
+          typeId: vs.typeId,
+          name: vs.name,
+          kind: missingParams.length === vs.params.length ? 'missing' : 'partial',
+          missingParamIds: missingParams.map(param => param.id),
+          missingParamNames: missingParams.map(param => param.name),
+          scoredCount: vs.params.length - missingParams.length,
+          expectedCount: vs.params.length
+        });
+      }
+      continue;
+    }
+
+    // תחנה כמותית ללא מדדי 1–7: הניקוד המספרי הוא המדידה עצמה
+    const hasMeasure = vs.measure === 'place'
+      ? vs.realRaces.some(race => {
+          const arrival = arrivalsByRace?.get?.(String(race.id)) || arrivalsByRace?.[race.id];
+          return Array.isArray(arrival?.order) && arrival.order.map(String).includes(pid);
+        })
+      : vs.stationRaces.some(race => stationAssessmentEntry({
+          races: vs.stationRaces,
+          assessmentsByRace: effectiveAssessments,
+          race,
+          participantId: pid,
+          evaluatorUid
+        }).measurement != null);
+
+    if (!hasMeasure) {
+      missing.push({
+        key: vs.key,
+        stationId: vs.stationId,
+        typeId: vs.typeId,
+        name: vs.name,
+        kind: 'missing',
+        missingParamIds: [],
+        missingParamNames: vs.measureLabel ? [vs.measureLabel] : [],
+        scoredCount: 0,
+        expectedCount: 1
+      });
+    }
+  }
+  return missing;
+}
+
 export function buildFormationSnapshot({
   team = '',
   stationMap = {},
@@ -593,15 +731,21 @@ export function buildFormationSnapshot({
   showIdentity = false
 } = {}) {
   const effectiveAssessments = overlayLiveReps(assessmentsByRace, liveRepsRaceId, liveRepsByPid, evaluatorUid);
+  const { visitedRaces, visitedNumericStations } = collectVisitedStations({
+    races,
+    effectiveAssessments,
+    arrivalsByRace,
+    stationTypeForRace
+  });
   const directory = collectCandidateDirectory({
-    team, teamParticipants, candidates, races,
+    team, teamParticipants, candidates, races: visitedRaces,
     assessmentsByRace: effectiveAssessments, arrivalsByRace, showIdentity
   });
 
   const rawCandidates = directory.map(person => {
     const summary = buildCandidateSummary({
       participantId: person.participantId,
-      races,
+      races: visitedRaces,
       assessmentsByRace: effectiveAssessments,
       arrivalsByRace,
       stationTypeForRace,
@@ -646,7 +790,18 @@ export function buildFormationSnapshot({
     // בתמונת מצב בגיבוש עד כה מוצגים ציונים ומדידות של תחנות בלבד (ללא הערות תחנה),
     // והערות כלליות לכל הגיבוש מוצגות בנפרד.
     const generalNotes = lookupGeneralNotes(generalNotesByPid, person.participantId);
+    const missingNumericStations = findCandidateMissingNumericStations({
+      participantId: person.participantId,
+      visitedNumericStations,
+      effectiveAssessments,
+      arrivalsByRace,
+      evaluatorUid
+    });
+    const missingByStationId = new Map(missingNumericStations.map(item => [item.stationId, item]));
+    const existingStationIds = new Set();
+
     const stationDetails = summary.stations.map(station => {
+      existingStationIds.add(String(station.stationId));
       const stationScore = overall.stationScores.get(station.key) ?? null;
       const paramScores = Object.entries(station.scores || {}).map(([id, score]) => ({
         id,
@@ -670,6 +825,7 @@ export function buildFormationSnapshot({
             : `${formatMetric(sum)} ${station.measureLabel}`;
         }
       }
+      const missingInfo = missingByStationId.get(String(station.stationId)) || null;
       return {
         key: station.key,
         stationId: station.stationId,
@@ -678,9 +834,31 @@ export function buildFormationSnapshot({
         stationScore,
         focusedTraitScore: validFocus === 'overall' ? null : (station.scores?.[validFocus] ?? null),
         paramScores,
-        measureText
+        measureText,
+        missingNumeric: Boolean(missingInfo),
+        missingKind: missingInfo?.kind || '',
+        missingParamNames: missingInfo?.missingParamNames || []
       };
     });
+
+    // הוספת תחנות שהצוות כבר עבר בהן אך המועמד טרם קיבל בהן ניקוד בכלל
+    missingNumericStations.forEach(item => {
+      if (existingStationIds.has(String(item.stationId))) return;
+      stationDetails.push({
+        key: item.key,
+        stationId: item.stationId,
+        typeId: item.typeId,
+        name: item.name,
+        stationScore: null,
+        focusedTraitScore: null,
+        paramScores: [],
+        measureText: '',
+        missingNumeric: true,
+        missingKind: item.kind,
+        missingParamNames: item.missingParamNames
+      });
+    });
+    stationDetails.sort((a, b) => Number(a.stationId) - Number(b.stationId) || String(a.stationId).localeCompare(String(b.stationId)));
 
     const hasOtherActivity = summary.stations.length > 0 || generalNotes.length > 0;
     const partialCoverage = rankingValue != null && denominatorStations > 1 && coverageCount < denominatorStations;
@@ -698,6 +876,8 @@ export function buildFormationSnapshot({
       scoredStationCount: overall.scoredStationCount,
       traitAverages: summary.traitAverages,
       stations: stationDetails,
+      missingNumericStations,
+      missingNumericCount: missingNumericStations.length,
       generalNotes,
       generalNoteCount: generalNotes.length,
       totalTouchedStations: summary.stations.length,
@@ -707,6 +887,34 @@ export function buildFormationSnapshot({
 
   const activePool = rows.filter(row => !row.withdrawn);
   const withdrawnRows = rows.filter(row => row.withdrawn);
+
+  const missingByStation = visitedNumericStations.flatMap(vs => {
+    const missingCandidates = activePool.flatMap(row => {
+      const hit = row.missingNumericStations.find(item => item.stationId === vs.stationId);
+      if (!hit) return [];
+      return [{
+        participantId: row.participantId,
+        fullName: row.fullName,
+        kind: hit.kind,
+        missingParamNames: hit.missingParamNames
+      }];
+    });
+    if (!missingCandidates.length) return [];
+    return [{
+      key: vs.key,
+      stationId: vs.stationId,
+      typeId: vs.typeId,
+      name: vs.name,
+      missingCandidates,
+      missingCount: missingCandidates.length
+    }];
+  });
+  const missingNumericSummary = {
+    visitedNumericStationCount: visitedNumericStations.length,
+    candidatesWithMissingCount: activePool.filter(row => row.missingNumericCount > 0).length,
+    totalMissingCount: activePool.reduce((sum, row) => sum + row.missingNumericCount, 0),
+    byStation: missingByStation
+  };
 
   const compareRanked = (a, b) => {
     const diff = roundMetric(b.rankingValue) - roundMetric(a.rankingValue);
@@ -764,6 +972,8 @@ export function buildFormationSnapshot({
     overallStrategy,
     traits,
     activeScoredStationCount: teamScoredStationKeys.size,
+    visitedNumericStationCount: visitedNumericStations.length,
+    missingNumericSummary,
     denominatorStations,
     basisDescription,
     ranked,

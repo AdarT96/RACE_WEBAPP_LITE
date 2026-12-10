@@ -754,7 +754,7 @@ async function initializePage(pointerRead) {
     anchor: document.querySelector('.navbar-actions'), gate: foreground,
     resolveEventId: () => pointerRead.then(item => activeEventIdFromPointer(item.exists() ? item.data() : null))
   });
-  document.getElementById('schedule-user').textContent = `${currentUser.name || ''} · ${roleLabel(currentUser.role)}`;
+  document.getElementById('schedule-user').textContent = `${currentUser.name || ''} · ${roleLabel(currentUser)}`;
   activeEvent = await loadEvent(pointerRead);
   markLoad('event loaded');
   if (!activeEvent) { showBlocking('לא נמצא אירוע זמין.'); return; }

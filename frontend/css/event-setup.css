@@ -34,7 +34,9 @@
 .setup-import-panel summary { cursor:pointer; font-weight:700; }
 .setup-import-panel[open] { display:grid; gap:10px; }
 .staff-setup-list { display:grid; gap:8px; margin-bottom:14px; }
-.staff-row { display:grid; grid-template-columns:minmax(190px,1fr) 170px 140px; gap:10px; align-items:center; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
+.staff-row { display:grid; grid-template-columns:minmax(190px,1fr) 170px 140px auto; gap:10px; align-items:center; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
+.staff-shadowing { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; padding:4px 8px; border-radius:8px; border:1px solid var(--border); background:var(--card); }
+.staff-shadowing input { width:16px; height:16px; accent-color:var(--accent); }
 .staff-identity { display:flex; gap:10px; align-items:center; min-width:0; }
 .staff-identity input { width:18px; height:18px; accent-color:var(--accent); }
 .staff-identity span { overflow:hidden; text-overflow:ellipsis; }

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   ROLES, canControlSession, canEvaluate, canManageFormation,
   canManageSchedule, canRecommendDropout, canViewSchedule, destinationForRole, profileForActiveEvent,
-  roleNeedsTeam, roleLabel, isKnownRole, canManageIntake, canViewCandidateIdentity, EVENT_STAFF_ROLES
+  roleNeedsTeam, roleLabel, isKnownRole, canManageIntake, canViewCandidateIdentity, isShadowingEvaluator,
+  EVENT_STAFF_ROLES
 } from '../frontend/js/roles.js';
 import { CLEARANCE_STATUSES, redactCandidateIdentity } from '../frontend/js/formation-operations-model.js';
 
@@ -124,4 +125,31 @@ test('candidate personal and medical identity is restricted to admin, formation 
   assert.equal(redacted.emergencyContactPhone, '');
   assert.equal(redacted.doctorClearance, CLEARANCE_STATUSES.PENDING);
   assert.equal(redacted.medicClearance, CLEARANCE_STATUSES.PENDING);
+});
+
+test('shadowing evaluator role label displays "(חפיפה)" and active event staffing propagates shadowing cleanly', () => {
+  assert.equal(roleLabel(ROLES.EVALUATOR), 'מעריך');
+  assert.equal(roleLabel(ROLES.EVALUATOR, { shadowing: true }), 'מעריך (חפיפה)');
+  assert.equal(roleLabel({ role: ROLES.EVALUATOR, shadowing: true }), 'מעריך (חפיפה)');
+  assert.equal(roleLabel({ role: ROLES.EVALUATOR, shadowing: false }), 'מעריך');
+  assert.equal(roleLabel(ROLES.OPERATOR, { shadowing: true }), 'מפק״צ');
+  assert.equal(isShadowingEvaluator({ role: ROLES.EVALUATOR, shadowing: true }), true);
+  assert.equal(isShadowingEvaluator({ role: ROLES.EVALUATOR, shadowing: false }), false);
+  assert.equal(isShadowingEvaluator({ role: ROLES.OPERATOR, shadowing: true }), false);
+
+  const pointer = { status: 'active', eventId: 'event-2', eventStaffingSchemaVersion: 1 };
+  const baseProfile = { role: ROLES.EVALUATOR, team: 1, approved: true };
+  const resolvedShadow = profileForActiveEvent(baseProfile, pointer, {
+    active: true, role: ROLES.EVALUATOR, team: '02', shadowing: true
+  });
+  assert.equal(resolvedShadow.shadowing, true);
+  assert.equal(roleLabel(resolvedShadow), 'מעריך (חפיפה)');
+  assert.equal(canEvaluate(resolvedShadow.role), true);
+
+  // If user record had shadowing:true from a previous event, regular assignment in event-2 clears it
+  const resolvedRegular = profileForActiveEvent({ ...baseProfile, shadowing: true }, pointer, {
+    active: true, role: ROLES.EVALUATOR, team: '02'
+  });
+  assert.equal(resolvedRegular.shadowing, false);
+  assert.equal(roleLabel(resolvedRegular), 'מעריך');
 });

@@ -22,8 +22,17 @@ export const EVENT_STAFF_ROLES = Object.freeze([
   ROLES.OPERATOR, ROLES.EVALUATOR, ROLES.FORMATION_COMMANDER, ROLES.ADJUTANT
 ]);
 
-export function roleLabel(role) {
-  return ROLE_LABELS[String(role || '')] || String(role || '');
+export function isShadowingEvaluator(subject) {
+  return Boolean(subject && typeof subject === 'object' &&
+    String(subject.role || '') === ROLES.EVALUATOR && subject.shadowing === true);
+}
+
+export function roleLabel(roleOrSubject, options = {}) {
+  const isObject = roleOrSubject && typeof roleOrSubject === 'object';
+  const role = String(isObject ? (roleOrSubject.role || '') : (roleOrSubject || ''));
+  const shadowing = isObject ? Boolean(roleOrSubject.shadowing) : Boolean(options?.shadowing);
+  const base = ROLE_LABELS[role] || role;
+  return role === ROLES.EVALUATOR && shadowing ? `${base} (חפיפה)` : base;
 }
 
 export function isKnownRole(role) {
@@ -99,5 +108,7 @@ export function profileForActiveEvent(profile = {}, pointer = {}, staff = null) 
     (!roleNeedsTeam(role) || (Number.isInteger(team) && team >= 1 && team <= 20));
   if (!validAssignment) return { ...profile, activeEventId, eventAccess:false };
 
-  return { ...profile, role, team, activeEventId, eventAccess:true };
+  const shadowing = role === ROLES.EVALUATOR && staff?.shadowing === true;
+  const shadowingPatch = (shadowing || 'shadowing' in profile) ? { shadowing } : {};
+  return { ...profile, ...shadowingPatch, role, team, activeEventId, eventAccess:true };
 }

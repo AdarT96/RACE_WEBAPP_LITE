@@ -102,12 +102,14 @@ async function registerUser() {
   const stopSlowNotice = slowNotice('reg-msg', 'השמירה מתעכבת — כנראה קליטה חלשה. נא לא לסגור את הדף.');
   try {
     const cred = await createOrResumeAccount(email, pass);
+    const shadowing = role === ROLES.EVALUATOR && Boolean($('reg-shadowing')?.checked);
     await setDoc(doc(db, 'users', cred.user.uid), {
       uid:       cred.user.uid,
       name,
       email,
       role,
       team:      teamNum,
+      ...(shadowing ? { shadowing: true } : {}),
       approved:  false,
       createdAt: serverTimestamp()
     });

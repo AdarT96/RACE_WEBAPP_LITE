@@ -830,6 +830,32 @@
       font-size: 12px; color: var(--text-muted);
     }
     .snapshot-basis-box strong { color: var(--text); }
+    .snapshot-missing-box {
+      padding: 10px 12px; margin-bottom: 12px; border-radius: 10px;
+      border: 1px solid rgba(245,158,11,.45); background: rgba(245,158,11,.09);
+      font-size: 12px; display: grid; gap: 8px;
+    }
+    .snapshot-missing-box.all-clear {
+      border-color: rgba(34,197,94,.4); background: rgba(34,197,94,.1); color: #86efac;
+    }
+    .snapshot-missing-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .snapshot-missing-stations { display: grid; gap: 6px; }
+    .snapshot-missing-station-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 6px 9px; border-radius: 8px; background: var(--card); border: 1px solid var(--border);
+    }
+    .snapshot-missing-pids { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .snapshot-missing-jump {
+      display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 6px;
+      border: 1px solid rgba(245,158,11,.5); background: rgba(245,158,11,.15); color: #fcd34d;
+      font: inherit; font-size: 11px; font-weight: 800; cursor: pointer;
+    }
+    .snapshot-missing-jump:hover { background: rgba(245,158,11,.26); }
+    .snapshot-detail-row.is-missing {
+      border-color: rgba(245,158,11,.5); background: rgba(245,158,11,.08);
+    }
     .snapshot-list { display: grid; gap: 7px; }
     .snapshot-item {
       border: 1px solid var(--border); border-radius: 11px; background: var(--card); overflow: hidden;
@@ -910,6 +936,11 @@
     body.outdoor-mode .snapshot-chip.measure { background: #dbeafe; border-color: #2563eb; color: #1e40af; }
     body.outdoor-mode .snapshot-detail { background: #f8fafc; border-top-color: #cbd5e1; }
     body.outdoor-mode .snapshot-detail-row { background: #fff; border-color: #cbd5e1; }
+    body.outdoor-mode .snapshot-detail-row.is-missing { background: #fffbeb; border-color: #d97706; }
+    body.outdoor-mode .snapshot-missing-box { background: #fffbeb; border-color: #d97706; color: #78350f; }
+    body.outdoor-mode .snapshot-missing-box.all-clear { background: #dcfce7; border-color: #16a34a; color: #166534; }
+    body.outdoor-mode .snapshot-missing-station-row { background: #fff; border-color: #cbd5e1; }
+    body.outdoor-mode .snapshot-missing-jump { background: #fef3c7; border-color: #d97706; color: #92400e; }
   </style>
 </head>
 <body>
@@ -1226,7 +1257,7 @@
 <main class="container candidate-view" id="candidate-view" style="padding-top:16px; padding-bottom:80px" hidden>
   <div class="candidate-toolbar">
     <button type="button" class="btn btn-ghost" onclick="closeCandidateDashboard()">→ חזרה לתחנה</button>
-    <span class="candidate-privacy-note">המידע בדף אישי: כל משתמש רואה רק הערכות והערות שהוא עצמו כתב.</span>
+    <span class="candidate-privacy-note" id="candidate-privacy-banner">המידע בדף אישי: כל משתמש רואה רק הערכות והערות שהוא עצמו כתב.</span>
   </div>
 
   <section class="section app-section section--overview">
@@ -1242,6 +1273,18 @@
   </section>
 
   <div id="candidate-content" hidden>
+    <section class="section app-section section--evaluation" id="candidate-admin-card-wrap" hidden>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px">
+        <div>
+          <span class="section-kicker">מבט מנהל · שילוב כלל מפקדי ומעריכי הצוות</span>
+          <h2 style="margin:2px 0 0">מועמד #<span id="candidate-admin-number">—</span></h2>
+        </div>
+        <button type="button" class="btn btn-ghost" style="padding:7px 12px; font-size:13px" onclick="refreshAdminCandidateCard()">↻ רענן</button>
+      </div>
+      <div id="candidate-admin-card-body"></div>
+    </section>
+
+    <div id="candidate-personal-sections">
     <section class="section app-section section--evaluation">
       <div class="candidate-header">
         <div>
@@ -1316,6 +1359,7 @@
         <button type="button" class="btn btn-primary" onclick="addCandidateGeneralNote()">הוסף הערה</button>
       </div>
     </section>
+    </div>
   </div>
 </main>
 
@@ -1325,7 +1369,7 @@
     <button type="button" class="btn btn-ghost" onclick="closeTeamSnapshot()">→ חזרה לתחנה</button>
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
       <button type="button" class="btn btn-ghost" id="snapshot-refresh-btn" onclick="refreshTeamSnapshot()" style="padding:7px 12px; font-size:13px">↻ רענן</button>
-      <span class="candidate-privacy-note">ההערכות שלך בלבד</span>
+      <span class="candidate-privacy-note" id="snapshot-privacy-note">ההערכות שלך בלבד</span>
     </div>
   </div>
 
@@ -1366,6 +1410,7 @@
   <section class="section app-section section--evaluation">
     <div id="snapshot-filter-pills" class="snapshot-pills-bar" role="toolbar" aria-label="מיון וסינון דירוג"></div>
     <div id="snapshot-basis" class="snapshot-basis-box"></div>
+    <div id="snapshot-missing-box" class="snapshot-missing-box" hidden></div>
 
     <div id="snapshot-loading-box" class="candidate-empty" aria-live="polite" hidden>⏳ טוען את נתוני הצוות…</div>
     <div id="snapshot-error-box" class="alert alert-danger" role="alert" hidden>
@@ -1509,7 +1554,7 @@
   import { startLoadWatchdog } from "./js/load-watchdog.js";
   import { createSummaryEvaluationRepository } from "./js/summary-evaluation-repository.js";
   import { mountSummaryEvaluation } from "./js/summary-evaluation-ui.js";
-  import { buildSummarySheet } from "./js/summary-sheet-model.js";
+  import { buildSummarySheet, formatEvaluatorDisplayName } from "./js/summary-sheet-model.js";
   import { createSheetHistory } from "./js/sheet-history.js";
   import { participantStationResults } from "./js/participant-results-model.js";
   import { mountMessageCenter } from "./js/message-center.js";
@@ -1517,6 +1562,9 @@
   import {
     STATION_SORT_MODES, buildFormationSnapshot, buildStationSnapshot, formatMetric
   } from "./js/team-snapshot-model.js";
+  import {
+    createCommanderCandidateCardLoader, ensureCommanderCandidateCardStyles, renderCommanderCandidateCardHtml
+  } from "./js/commander-candidate-card.js";
   import { showToast } from "./js/toast.js";
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js";
   import {
@@ -2186,8 +2234,12 @@
 
   // ═════════ Init ═════════
   async function initApp() {
+    ensureCommanderCandidateCardStyles();
     const teamLabel  = currentUser.team ? ` · צוות ${currentUser.team}` : '';
-    setText('user-role-badge', roleLabel(currentUser.role) + teamLabel);
+    setText('user-role-badge', roleLabel(currentUser) + teamLabel);
+    setText('snapshot-privacy-note', currentUser.shadowing
+      ? 'ההערכות שלך בלבד · מצב חפיפה (לא משוקלל בציון הצוותי)'
+      : 'ההערכות שלך בלבד');
     // הנקודה נקבעה ל"מחובר" פעם אחת ונשארה ירוקה גם בלי קליטה
     setConnectedFirebase(navigator.onLine !== false);
     window.addEventListener('online', () => { setConnectedFirebase(true); if (snapshotRoute()) updateSnapshotSyncBadge(); });
@@ -3081,9 +3133,21 @@
     });
   }
 
+  let pendingEvaluationTarget = null; // { team, stationId, participantId }
+
   function roundShown() {
     loadWatchdog.done();
     notifySnapshotDataChanged();
+    if (pendingEvaluationTarget &&
+        pendingEvaluationTarget.team === selectedTeam &&
+        pendingEvaluationTarget.stationId === selectedStation &&
+        currentRace) {
+      const targetPid = pendingEvaluationTarget.participantId;
+      pendingEvaluationTarget = null;
+      if (participantIdsForRace(currentRace).includes(String(targetPid))) {
+        window.selectStationNoteParticipant(targetPid);
+      }
+    }
     if (foreground.released) return;
     markLoad('round rendered');
     foreground.release();
@@ -4945,17 +5009,40 @@
   let evaluatorDirectory = new Map();
 
   function evaluatorNameFor(uid) {
-    if (uid && uid === currentUser?.uid) return currentUser?.name || uid;
-    return evaluatorDirectory.get(uid)?.name || uid || '';
+    if (uid && uid === currentUser?.uid) {
+      return formatEvaluatorDisplayName(currentUser?.name || uid, currentUser?.shadowing === true);
+    }
+    const entry = evaluatorDirectory.get(uid);
+    if (!entry) return uid || '';
+    return formatEvaluatorDisplayName(entry.name || uid, entry.shadowing === true);
   }
 
   async function loadEvaluatorDirectory() {
     evaluatorDirectory = new Map();
     if (!isAdmin()) return;
-    const snap = await getDocs(collection(db, 'users'));
+    const [snap, staffSnap] = await Promise.all([
+      getDocs(collection(db, 'users')),
+      activeFormationEvent?.id
+        ? getDocs(collection(db, 'events', activeFormationEvent.id, 'staff')).catch(() => null)
+        : Promise.resolve(null)
+    ]);
     snap.forEach(d => {
       const u = d.data();
-      evaluatorDirectory.set(d.id, { name: u.name || '', team: String(u.team || '') });
+      evaluatorDirectory.set(d.id, {
+        name: u.name || '',
+        team: String(u.team || ''),
+        shadowing: u.role === 'evaluator' && u.shadowing === true
+      });
+    });
+    staffSnap?.forEach(d => {
+      const s = d.data();
+      if (s.active === false) return;
+      const prev = evaluatorDirectory.get(d.id) || {};
+      evaluatorDirectory.set(d.id, {
+        name: s.displayName || prev.name || '',
+        team: String(s.team || prev.team || ''),
+        shadowing: s.role === 'evaluator' && s.shadowing === true
+      });
     });
   }
 
@@ -5739,7 +5826,34 @@
         Number(a.round || 0) - Number(b.round || 0));
   }
 
-  async function loadCandidateDashboard(participantId) {
+  let adminCandidateCardLoader = null;
+  function ensureAdminCandidateCardLoader() {
+    if (!adminCandidateCardLoader) {
+      adminCandidateCardLoader = createCommanderCandidateCardLoader({
+        db,
+        getEventId: () => activeFormationEvent?.id || '',
+        getFormationTypeId: () => activeFormationEvent?.formationTypeId || '',
+        getStationTypes: () => stationTypes,
+        getStationOrder: () => stationOrder,
+        getScheduleRows: () => (teamScheduleProjection?.entries || []).map(entry => ({
+          date: entry.date || '',
+          startMinute: entry.startMinute || 0,
+          assignments: { [selectedTeam || '']: { stationId: entry.stationId } }
+        })),
+        getTeamStationMap: team => teamsCache[team]?.stationMap || {},
+        getTeamParticipants: team => teamsCache[team]?.participants || teamsCache[team]?.participantIds || [],
+        getTeamCandidates: team => candidatesByTeam.get(team) || []
+      });
+    }
+    return adminCandidateCardLoader;
+  }
+
+  window.refreshAdminCandidateCard = () => {
+    if (!isAdmin() || !candidateState.participantId) return;
+    loadCandidateDashboard(candidateState.participantId, { forceRefresh: true });
+  };
+
+  async function loadCandidateDashboard(participantId, { forceRefresh = false } = {}) {
     const team = candidateTeam();
     const teamData = teamsCache[team] || await loadTeamData(team);
     const participants = uniqueParticipantIds(teamData?.participants || []);
@@ -5755,12 +5869,54 @@
     candidateState.participantId = pid;
     candidateState.selectedStationKey = null;
     document.getElementById('candidate-content').hidden = false;
+    await renderCandidatePicker();
+
+    const adminCardWrap = document.getElementById('candidate-admin-card-wrap');
+    const personalSections = document.getElementById('candidate-personal-sections');
+    const privacyBanner = document.getElementById('candidate-privacy-banner');
+
+    if (isAdmin()) {
+      detachCandidateNotes();
+      detachCandidateOperations();
+      destroyCandidateChart();
+      if (personalSections) personalSections.hidden = true;
+      if (adminCardWrap) adminCardWrap.hidden = false;
+      if (privacyBanner) privacyBanner.textContent = 'תמונת מצב משולבת מכלל מפקדי ומעריכי הצוות (חפיפה מוצגת בנפרד ללא שקלול).';
+      setText('candidate-admin-number', pid);
+      const body = document.getElementById('candidate-admin-card-body');
+      body.innerHTML = '<div class="candidate-empty">⏳ טוען הערכות מכל מפקדי ומעריכי הצוות…</div>';
+      try {
+        const candidateRecord = (candidatesByTeam.get(team) || [])
+          .find(candidate => String(candidate.participantId) === pid) || null;
+        const openRec = formationRepository && activeFormationEvent
+          ? await getDoc(doc(db, 'events', activeFormationEvent.id, 'dropoutRecommendations', `${team}_${pid}`))
+              .then(s => (s.exists() && s.data()?.status === 'open' ? s.data() : null), () => null)
+          : null;
+        const card = await ensureAdminCandidateCardLoader().loadCard({
+          team,
+          participantId: pid,
+          candidate: candidateRecord,
+          recommendation: openRec,
+          forceRefresh
+        });
+        if (token !== candidateState.loadingToken) return;
+        body.innerHTML = renderCommanderCandidateCardHtml(card);
+      } catch (error) {
+        if (token !== candidateState.loadingToken) return;
+        body.innerHTML = `<div class="alert alert-danger">שגיאה בטעינת כרטיס המועמד: ${escHtml(errorText(error))}</div>`;
+      }
+      return;
+    }
+
+    if (adminCardWrap) adminCardWrap.hidden = true;
+    if (personalSections) personalSections.hidden = false;
+    if (privacyBanner) privacyBanner.textContent = 'המידע בדף אישי: כל משתמש רואה רק הערכות והערות שהוא עצמו כתב.';
+
     setText('candidate-number', pid);
     const candidateRecord = (candidatesByTeam.get(team) || [])
       .find(candidate => String(candidate.participantId) === pid);
     renderCandidateProfile(normalizeCandidateRecord(candidateRecord, { team, participantId: pid }));
     setText('candidate-loading', 'טוען…');
-    await renderCandidatePicker();
     subscribeToCandidateGeneralNotes(team, pid);
     subscribeToCandidateOperations(team, pid);
 
@@ -6342,6 +6498,7 @@
     mode: 'station',              // 'station' | 'formation'
     stationSortBy: STATION_SORT_MODES.AUTO,
     focusTraitId: 'overall',
+    onlyMissingNumeric: false,
     stationOverride: '',          // '' = התחנה הפתוחה כעת במסך העבודה
     expandedPid: null,
     requestToken: 0,
@@ -6409,6 +6566,31 @@
     renderTeamSnapshotView({ forceNetwork: true });
   };
 
+  window.toggleSnapshotOnlyMissing = () => {
+    snapshotState.onlyMissingNumeric = !snapshotState.onlyMissingNumeric;
+    renderTeamSnapshotView();
+  };
+
+  window.jumpToStationEvaluation = async (stationId, participantId) => {
+    const targetStation = String(stationId || '').trim();
+    const targetPid = String(participantId || '').trim();
+    if (!targetStation || !targetPid || !canEvaluate()) return;
+    const team = snapshotTeam();
+    window.closeTeamSnapshot();
+    if (selectedStation === targetStation && typeof currentRace !== 'undefined' && currentRace) {
+      if (typeof renderStationPicker === 'function') renderStationPicker();
+      if (typeof window.selectStationNoteParticipant === 'function') {
+        window.selectStationNoteParticipant(targetPid);
+      }
+      return;
+    }
+    pendingEvaluationTarget = { team, stationId: targetStation, participantId: targetPid };
+    if (typeof window.onStationChange === 'function') {
+      await window.onStationChange(targetStation);
+      if (typeof renderStationPicker === 'function') renderStationPicker();
+    }
+  };
+
   window.setSnapshotStationSort = (sortId) => {
     snapshotState.stationSortBy = String(sortId || STATION_SORT_MODES.AUTO);
     renderTeamSnapshotView();
@@ -6465,6 +6647,9 @@
 
   function renderSnapshotPickers(team, stationId) {
     setText('snapshot-team-label', team ? Number(team) : '—');
+    setText('snapshot-privacy-note', isShadowingEvaluator(currentUser)
+      ? 'ההערכות שלך בלבד · מצב חפיפה (לא משוקלל בציון הצוותי)'
+      : 'ההערכות שלך בלבד');
     const isStation = snapshotState.mode === 'station';
     const tabStation = document.getElementById('snapshot-tab-station');
     const tabFormation = document.getElementById('snapshot-tab-formation');
@@ -6772,6 +6957,18 @@
     } else {
       chips.push(`<span class="snapshot-chip ${row.partialCoverage ? 'warn' : ''}">${escHtml(row.coverageLabel)}${row.partialCoverage ? ' · חלקי' : ''}</span>`);
     }
+    if (!row.withdrawn && row.missingNumericCount > 0) {
+      if (row.missingNumericCount <= 2) {
+        row.missingNumericStations.forEach(item => {
+          const label = item.kind === 'partial'
+            ? `⚠️ ציון חלקי: ${item.name}`
+            : `⚠️ חסר ציון: ${item.name}`;
+          chips.push(`<span class="snapshot-chip warn">${escHtml(label)}</span>`);
+        });
+      } else {
+        chips.push(`<span class="snapshot-chip warn">⚠️ חסר ציון ב־${row.missingNumericCount} תחנות</span>`);
+      }
+    }
     if (row.generalNoteCount > 0) {
       chips.push(`<span class="snapshot-chip">🗒 ${row.generalNoteCount}</span>`);
     }
@@ -6799,9 +6996,22 @@
               parts.push(`ציון תחנה: ${formatMetric(st.stationScore)}`);
             }
             if (st.measureText) parts.push(st.measureText);
-            return `<div class="snapshot-detail-row">
+            if (st.missingNumeric) {
+              const missingDesc = st.missingKind === 'partial'
+                ? `חסר ציון: ${st.missingParamNames.join(', ')}`
+                : 'לא הוזן ציון מספרי';
+              parts.push(`⚠️ ${missingDesc}`);
+            }
+            const quickJumpBtn = st.missingNumeric && !row.withdrawn
+              ? `<button type="button" class="snapshot-missing-jump"
+                         onclick="jumpToStationEvaluation('${escHtml(st.stationId)}','${escHtml(row.participantId)}')">השלם ציון ←</button>`
+              : '';
+            return `<div class="snapshot-detail-row ${st.missingNumeric ? 'is-missing' : ''}">
               <span><strong>${escHtml(st.name)}</strong> <small style="color:var(--text-muted)">(תחנה ${Number(st.stationId) || escHtml(st.stationId)})</small></span>
-              <span>${escHtml(parts.join(' · ') || 'ללא ציון')}</span>
+              <span style="display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap">
+                <span>${escHtml(parts.join(' · ') || 'ללא ציון')}</span>
+                ${quickJumpBtn}
+              </span>
             </div>`;
           }).join('')
         : '<div style="color:var(--text-muted); font-size:12px">טרם הוזנו הערכות תחנה למועמד זה בגיבוש.</div>';
@@ -6842,7 +7052,49 @@
     </div>`;
   }
 
-  function populateSnapshotLists(snap, rowRenderer) {
+  function renderSnapshotMissingBox(snap) {
+    const box = document.getElementById('snapshot-missing-box');
+    if (!box) return;
+    const summary = snap?.missingNumericSummary;
+    if (!summary || summary.visitedNumericStationCount === 0) {
+      box.hidden = true;
+      box.innerHTML = '';
+      box.classList.toggle('all-clear', false);
+      return;
+    }
+    if (summary.totalMissingCount === 0) {
+      box.hidden = false;
+      box.classList.toggle('all-clear', true);
+      box.innerHTML = `<strong>✓ מעקב ניקוד מספרי מלא:</strong> לכל המועמדים הפעילים הוזן ציון מספרי בכל ${summary.visitedNumericStationCount} התחנות שהוערכו עד כה.`;
+      return;
+    }
+
+    box.hidden = false;
+    box.classList.toggle('all-clear', false);
+    const filterActive = snapshotState.onlyMissingNumeric;
+    const stationRowsHtml = summary.byStation.map(st => {
+      const pidButtons = st.missingCandidates.map(cand => {
+        const suffix = cand.kind === 'partial' ? ' (חלקי)' : '';
+        return `<button type="button" class="snapshot-missing-jump"
+                        title="לחץ להשלמת ציון בתחנה ${escHtml(st.name)}"
+                        onclick="jumpToStationEvaluation('${escHtml(st.stationId)}','${escHtml(cand.participantId)}')">#${escHtml(cand.participantId)}${escHtml(suffix)}</button>`;
+      }).join('');
+      return `<div class="snapshot-missing-station-row">
+        <span><strong>${escHtml(st.name)}</strong> <small style="color:var(--text-muted)">(תחנה ${Number(st.stationId) || escHtml(st.stationId)})</small></span>
+        <span class="snapshot-missing-pids">${pidButtons}</span>
+      </div>`;
+    }).join('');
+
+    box.innerHTML = `
+      <div class="snapshot-missing-head">
+        <span><strong>⚠️ חסר ניקוד מספרי:</strong> ${summary.totalMissingCount} הערכות חסרות אצל ${summary.candidatesWithMissingCount} מועמדים פעילים</span>
+        <button type="button" class="snapshot-pill ${filterActive ? 'active' : ''}" style="min-height:30px; padding:3px 10px; font-size:11.5px"
+                onclick="toggleSnapshotOnlyMissing()">${filterActive ? '✓ מוצגים רק חסרי ציון' : `סנן לחסרי ציון (${summary.candidatesWithMissingCount})`}</button>
+      </div>
+      <div class="snapshot-missing-stations">${stationRowsHtml}</div>`;
+  }
+
+  function populateSnapshotLists(snap, rowRenderer, { filterOnlyMissing = false } = {}) {
     const rankedList = document.getElementById('snapshot-ranked-list');
     const rankedEmpty = document.getElementById('snapshot-ranked-empty');
     const unrankedWrap = document.getElementById('snapshot-unranked-wrap');
@@ -6852,21 +7104,25 @@
     const withdrawnTitle = document.getElementById('snapshot-withdrawn-title');
     const withdrawnList = document.getElementById('snapshot-withdrawn-list');
 
-    rankedList.innerHTML = snap.ranked.map(row => rowRenderer(row, snap)).join('');
-    rankedEmpty.hidden = snap.ranked.length > 0;
+    const visibleRanked = filterOnlyMissing ? snap.ranked.filter(r => r.missingNumericCount > 0) : snap.ranked;
+    const visibleUnranked = filterOnlyMissing ? snap.unranked.filter(r => r.missingNumericCount > 0) : snap.unranked;
+    const visibleWithdrawn = filterOnlyMissing ? [] : snap.withdrawn;
 
-    unrankedWrap.hidden = snap.unranked.length === 0;
-    if (snap.unranked.length > 0) {
-      unrankedTitle.textContent = `טרם דורגו בתצוגה זו (${snap.unranked.length})`;
-      unrankedList.innerHTML = snap.unranked.map(row => rowRenderer(row, snap)).join('');
+    rankedList.innerHTML = visibleRanked.map(row => rowRenderer(row, snap)).join('');
+    rankedEmpty.hidden = visibleRanked.length > 0 || (filterOnlyMissing && visibleUnranked.length > 0);
+
+    unrankedWrap.hidden = visibleUnranked.length === 0;
+    if (visibleUnranked.length > 0) {
+      unrankedTitle.textContent = `טרם דורגו בתצוגה זו (${visibleUnranked.length})`;
+      unrankedList.innerHTML = visibleUnranked.map(row => rowRenderer(row, snap)).join('');
     } else {
       unrankedList.innerHTML = '';
     }
 
-    withdrawnWrap.hidden = snap.withdrawn.length === 0;
-    if (snap.withdrawn.length > 0) {
-      withdrawnTitle.textContent = `הודחו / נשרו מהגיבוש (${snap.withdrawn.length})`;
-      withdrawnList.innerHTML = snap.withdrawn.map(row => rowRenderer(row, snap)).join('');
+    withdrawnWrap.hidden = visibleWithdrawn.length === 0;
+    if (visibleWithdrawn.length > 0) {
+      withdrawnTitle.textContent = `הודחו / נשרו מהגיבוש (${visibleWithdrawn.length})`;
+      withdrawnList.innerHTML = visibleWithdrawn.map(row => rowRenderer(row, snap)).join('');
     } else {
       withdrawnList.innerHTML = '';
     }
@@ -6885,8 +7141,10 @@
     const bodyBox = document.getElementById('snapshot-body');
     const pillsBar = document.getElementById('snapshot-filter-pills');
     const basisBox = document.getElementById('snapshot-basis');
+    const missingBox = document.getElementById('snapshot-missing-box');
     const compareBtn = document.getElementById('snapshot-compare-chart-btn');
     if (compareBtn) compareBtn.hidden = true;
+    if (missingBox) missingBox.hidden = true;
 
     if (!activeFormationEvent || !team) {
       loadingBox.hidden = false;
@@ -7014,7 +7272,11 @@
       basisBox.innerHTML = `<span>${escHtml(snap.basisDescription)}</span>
         <span>דורגו <strong>${snap.counts.ranked}</strong> מתוך <strong>${snap.counts.active}</strong> פעילים</span>`;
 
-      populateSnapshotLists(snap, renderFormationRowHtml);
+      if (snapshotState.onlyMissingNumeric && snap.missingNumericSummary.totalMissingCount === 0) {
+        snapshotState.onlyMissingNumeric = false;
+      }
+      renderSnapshotMissingBox(snap);
+      populateSnapshotLists(snap, renderFormationRowHtml, { filterOnlyMissing: snapshotState.onlyMissingNumeric });
       if (typeof loadWatchdog !== 'undefined') loadWatchdog.done();
     } catch (error) {
       if (token !== snapshotState.requestToken) return;

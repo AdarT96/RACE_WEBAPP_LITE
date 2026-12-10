@@ -124,6 +124,11 @@
             </div>
           </label>
 
+          <label id="reg-shadowing-group" style="display:none; align-items:center; gap:8px; margin:-4px 0 8px; padding:8px 12px; border-radius:8px; border:1px dashed var(--border); background:var(--surface); font-size:12px; cursor:pointer">
+            <input type="checkbox" id="reg-shadowing" style="width:16px; height:16px; accent-color:var(--accent)">
+            <span><strong>מעריך שלישי בחפיפה</strong> — ממלא הכל, ללא שקלול בחישובים</span>
+          </label>
+
           <label class="role-option" id="role-opt-formation_commander">
             <input type="radio" name="role" value="formation_commander" id="role-formation-commander" onchange="updateRoleSelected()">
             <span class="role-icon">🧭</span>
@@ -179,6 +184,13 @@
       teamGroup.style.display = globalRole ? 'none' : '';
       teamSelect.disabled = globalRole;
       if (globalRole) teamSelect.value = '';
+      const shadowGroup = document.getElementById('reg-shadowing-group');
+      const shadowCheck = document.getElementById('reg-shadowing');
+      if (shadowGroup && shadowCheck) {
+        const isEval = chosen.value === 'evaluator';
+        shadowGroup.style.display = isEval ? 'flex' : 'none';
+        if (!isEval) shadowCheck.checked = false;
+      }
     }
   }
 

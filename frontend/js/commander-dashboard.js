@@ -25,8 +25,12 @@ import { activeEventIdFromPointer } from './messages-model.js';
 import { createFormationCatalogRepository, browserCatalogDefaults } from './formation-catalog-repository.js';
 import { initCollapsibleCards } from './collapsible-cards.js';
 import { mountEventMapEditor } from './event-map.js';
+import {
+  createCommanderCandidateCardLoader, ensureCommanderCandidateCardStyles, renderCommanderCandidateCardHtml
+} from './commander-candidate-card.js';
 
 initCollapsibleCards();
+ensureCommanderCandidateCardStyles();
 
 const firebaseApp = initializeApp(window.FIREBASE_CONFIG);
 const auth = getAuth(firebaseApp);
@@ -54,6 +58,7 @@ let pendingStatusTarget = null;
 let pendingIdentityTarget = null;
 let expandedTeam = '';
 let openCandidateDetailsTarget = null;
+let candidateDetailsRequestToken = 0;
 let latestDashboardSnapshot = null;
 let mapEditor = null;
 let effectiveRaceSignature = '';
@@ -72,6 +77,19 @@ const text = (id, value) => {
 const escapeHtml = value => String(value ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+const candidateCardLoader = createCommanderCandidateCardLoader({
+  db,
+  getEventId: () => eventId,
+  getFormationTypeId: () => eventData?.formationTypeId || '',
+  getStationTypes: () => stationTypes,
+  getStationOrder: () => stationOrder,
+  getScheduleRows: () => publishedSchedule?.rows || [],
+  getTeamStationMap: team => teams.find(item => String(item.teamNumber || item.id).padStart(2, '0') === team)?.stationMap || {},
+  getTeamParticipants: team => teams.find(item => String(item.teamNumber || item.id).padStart(2, '0') === team)?.participantIds || [],
+  getTeamCandidates: team => candidates.filter(item => String(item.team || '').padStart(2, '0') === team),
+  getTeamRaces: team => races.filter(item => String(item.team || '').padStart(2, '0') === team)
+});
+
 function clearEventSubscriptions() {
   eventSnapshotGeneration += 1;
   stationCatalogEventId = '';
@@ -86,6 +104,7 @@ function clearEventSubscriptions() {
   races = [];
   publishedSchedule = null;
   issueReports = [];
+  candidateCardLoader.invalidate();
 }
 
 function showBlocking(message) {
@@ -263,7 +282,7 @@ function renderTeams(snapshot) {
                 onclick="openCandidateDetails('${escapeHtml(candidate.team)}','${escapeHtml(candidate.participantId)}')">
           <strong>מועמד ${escapeHtml(candidate.participantId)}</strong>
           <span>${escapeHtml(candidate.fullName || 'שם לא הוזן')}</span>
-          <small>פתח פרטי מועמד</small>
+          <small>פתח תמונת מצב מועמד</small>
         </button>
         <div><span class="formation-status ${withdrawn ? 'withdrawn' : 'active'}">${withdrawn ? 'נשר' : 'פעיל'}</span></div>
         <div>${withdrawn ? escapeHtml(candidate.reasonLabel) : candidate.hasOpenRecommendation
@@ -325,17 +344,8 @@ function renderCandidateDetails() {
   );
   if (!candidate) { closeCandidateDetails(); return; }
   const withdrawn = candidate.status === CANDIDATE_STATUSES.WITHDRAWN;
-  text('candidate-details-title', `מועמד ${candidate.participantId} · ${candidate.fullName || 'שם לא הוזן'}`);
-  text('candidate-details-subtitle', `צוות ${Number(candidate.team)}`);
-  document.getElementById('candidate-details-content').innerHTML = `
-    <div><span>תעודת זהות</span><strong dir="ltr">${escapeHtml(candidate.nationalId || 'לא הוזנה')}</strong></div>
-    <div><span>איש קשר חירום</span>${candidate.emergencyContactPhone
-      ? `<a href="tel:${escapeHtml(candidate.emergencyContactPhone)}" dir="ltr">${escapeHtml(candidate.emergencyContactPhone)}</a>`
-      : '<strong>לא הוזן</strong>'}</div>
-    <div><span>כשירות רופא</span><strong>${escapeHtml(clearanceStatusLabel(candidate.doctorClearance))}</strong></div>
-    <div><span>כשירות חובש</span><strong>${escapeHtml(clearanceStatusLabel(candidate.medicClearance))}</strong></div>
-    <div><span>מצב בגיבוש</span><strong>${withdrawn ? 'נשר' : 'פעיל'}</strong></div>
-    <div><span>סיבה / המלצה</span><strong>${withdrawn ? escapeHtml(candidate.reasonLabel) : candidate.hasOpenRecommendation ? 'המלצה ממתינה' : '—'}</strong></div>`;
+  text('candidate-details-title', `מועמד #${candidate.participantId}`);
+  text('candidate-details-subtitle', `צוות ${Number(candidate.team)} · תמונת מצב משולבת מכלל מפקדי ומעריכי הצוות`);
   const actions = [];
   if (withdrawn) {
     actions.push(`<button class="btn btn-ghost" type="button" onclick="reactivateCandidate('${escapeHtml(candidate.team)}','${escapeHtml(candidate.participantId)}')">החזר לפעילות</button>`);
@@ -343,18 +353,57 @@ function renderCandidateDetails() {
     actions.push(`<button class="btn btn-danger" type="button" onclick="openWithdrawModal('${escapeHtml(candidate.team)}','${escapeHtml(candidate.participantId)}')">סמן נשירה</button>`);
   }
   if (currentUser?.role === ROLES.ADMIN) {
-    actions.push(`<button class="btn btn-primary" type="button" onclick="openIdentityModal('${escapeHtml(candidate.team)}','${escapeHtml(candidate.participantId)}')">ערוך פרטים</button>`);
+    actions.push(`<button class="btn btn-ghost" type="button" onclick="openIdentityModal('${escapeHtml(candidate.team)}','${escapeHtml(candidate.participantId)}')">ערוך פרטי קליטה</button>`);
   }
   document.getElementById('candidate-details-actions').innerHTML = actions.join('');
+}
+
+async function loadCandidateEvaluationDetails({ forceRefresh = false } = {}) {
+  if (!openCandidateDetailsTarget) return;
+  const { team, participantId } = openCandidateDetailsTarget;
+  const candidate = findDashboardCandidate(team, participantId);
+  if (!candidate) return;
+  const openRec = latestDashboardSnapshot?.openRecommendations?.find(item =>
+    String(item.team) === String(team) && String(item.participantId) === String(participantId)
+  ) || null;
+  const content = document.getElementById('candidate-details-content');
+  const token = ++candidateDetailsRequestToken;
+  content.innerHTML = '<div class="empty-panel">⏳ טוען הערכות מכל מפקדי ומעריכי הצוות…</div>';
+
+  try {
+    const card = await candidateCardLoader.loadCard({
+      team,
+      participantId,
+      candidate,
+      recommendation: openRec ? { ...openRec, status: 'open' } : null,
+      forceRefresh
+    });
+    if (token !== candidateDetailsRequestToken || !openCandidateDetailsTarget) return;
+    content.innerHTML = renderCommanderCandidateCardHtml(card);
+  } catch (error) {
+    if (token !== candidateDetailsRequestToken) return;
+    content.innerHTML = `<div class="formation-alert" data-severity="critical">
+      <strong>לא ניתן לטעון את תמונת המצב של המועמד כרגע</strong>
+      <span>${escapeHtml(error?.message || error)}</span>
+    </div>`;
+  }
 }
 
 window.openCandidateDetails = (team, participantId) => {
   openCandidateDetailsTarget = { team:String(team), participantId:String(participantId) };
   renderCandidateDetails();
   document.getElementById('candidate-details-modal').hidden = false;
+  loadCandidateEvaluationDetails({ forceRefresh: false });
+};
+
+window.refreshCandidateDetails = () => {
+  if (!openCandidateDetailsTarget) return;
+  renderCandidateDetails();
+  loadCandidateEvaluationDetails({ forceRefresh: true });
 };
 
 function closeCandidateDetails() {
+  candidateDetailsRequestToken += 1;
   openCandidateDetailsTarget = null;
   document.getElementById('candidate-details-modal').hidden = true;
 }
@@ -405,7 +454,13 @@ function renderRecommendations(snapshot) {
   }
   container.innerHTML = snapshot.openRecommendations.map(item => `
     <article class="recommendation-item">
-      <div class="recommendation-title"><span>מועמד ${escapeHtml(item.participantId)} · ${escapeHtml(item.candidate.fullName || 'שם לא הוזן')}</span><span>צוות ${Number(item.team)}</span></div>
+      <div class="recommendation-title">
+        <button type="button" class="team-candidate-open" style="padding:2px 6px; margin:-2px -6px; font-weight:800"
+                onclick="openCandidateDetails('${escapeHtml(item.team)}','${escapeHtml(item.participantId)}')">
+          מועמד ${escapeHtml(item.participantId)} · ${escapeHtml(item.candidate.fullName || 'שם לא הוזן')} <small>(כרטיס מועמד)</small>
+        </button>
+        <span>צוות ${Number(item.team)}</span>
+      </div>
       <div class="recommendation-details"><strong>${escapeHtml(dropoutReasonLabel(item.reasonCode))}</strong> · ${escapeHtml(item.recommendedByName || 'מפק״צ')}${item.details ? `\n${escapeHtml(item.details)}` : ''}</div>
       <div class="recommendation-actions">
         <button class="btn btn-danger" onclick="resolveRecommendation('${escapeHtml(item.team)}','${escapeHtml(item.participantId)}','accept')">אשר נשירה</button>

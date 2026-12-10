@@ -116,16 +116,40 @@ export function summarySheetBlocks({ scheduleRows = [], teams = [], types = {}, 
   return { blocks, placement };
 }
 
-// סדר המעריכים בצוות: קבוע לכל הגיבוש — סגל האירוע לפי שם, ואחריו מעריך
-// שהעריך בצוות אך אינו בסגל שלו (למשל הועבר צוות).
+export function formatEvaluatorDisplayName(name, shadowing = false) {
+  const base = String(name ?? '').trim();
+  if (!shadowing) return base;
+  if (base.includes('(חפיפה)')) return base;
+  return base ? `${base} (חפיפה)` : '(חפיפה)';
+}
+
+// סדר המעריכים בצוות: קבוע לכל הגיבוש — תחילה מעריכים קבועים (לפי שם),
+// אחריהם מעריכים בחפיפה (כך שבעמודות "מעריך 1/2" יושבים תמיד המעריכים הקבועים
+// והמעריך השלישי בחפיפה יושב בעמודת "מעריך 3" עם סימון "(חפיפה)"), ולבסוף
+// מעריך שהעריך בצוות אך אינו בסגל הפעיל שלו.
 export function teamEvaluatorOrder(team, staff = [], extraUids = [], nameFor = uid => uid) {
+  const byShadowThenName = (left, right) =>
+    Number(Boolean(left.shadowing)) - Number(Boolean(right.shadowing)) || byName(left, right);
+  const shadowingByUid = new Map((staff || [])
+    .filter(member => member.role === 'evaluator')
+    .map(member => [String(member.uid || member.id), Boolean(member.shadowing)]));
   const members = (staff || [])
     .filter(member => member.active !== false && member.role === 'evaluator' && pad2(member.team) === team)
-    .map(member => ({ uid: String(member.uid || member.id), name: String(member.displayName || member.name || nameFor(member.uid || member.id)) }))
-    .sort(byName);
+    .map(member => {
+      const uid = String(member.uid || member.id);
+      const shadowing = Boolean(member.shadowing);
+      const rawName = String(member.displayName || member.name || nameFor(uid));
+      return { uid, name: formatEvaluatorDisplayName(rawName, shadowing), rawName, shadowing };
+    })
+    .sort(byShadowThenName);
   const known = new Set(members.map(member => member.uid));
   const extra = [...new Set(extraUids)].filter(uid => uid && !known.has(uid))
-    .map(uid => ({ uid, name: String(nameFor(uid) || uid) })).sort(byName);
+    .map(uid => {
+      const shadowing = Boolean(shadowingByUid.get(String(uid)));
+      const rawName = String(nameFor(uid) || uid);
+      return { uid: String(uid), name: formatEvaluatorDisplayName(rawName, shadowing), rawName, shadowing };
+    })
+    .sort(byShadowThenName);
   return [...members, ...extra];
 }
 

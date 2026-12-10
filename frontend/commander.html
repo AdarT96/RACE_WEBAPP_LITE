@@ -92,11 +92,15 @@
     .modal-card { width:min(520px,100%); background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; box-shadow:var(--shadow); }
     .modal-fields { display:grid; gap:10px; margin:15px 0; }
     .modal-actions { display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; }
-    .candidate-details-card { width:min(620px,100%); }
-    .candidate-details-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin:16px 0; }
-    .candidate-details-grid > div { display:grid; gap:4px; padding:11px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
-    .candidate-details-grid span { color:var(--text-muted); font-size:10px; }
-    .candidate-details-grid a { color:var(--accent); font-weight:800; }
+    .candidate-details-card {
+      width:min(860px,100%); max-height:calc(100vh - 28px);
+      display:flex; flex-direction:column; gap:10px; overflow:hidden;
+    }
+    .candidate-details-head {
+      display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;
+      padding-bottom:8px; border-bottom:1px solid var(--border);
+    }
+    .candidate-details-body { overflow-y:auto; padding-inline-end:2px; flex:1; min-height:0; }
     @media (max-width:850px) {
       .formation-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); }
       .formation-grid { grid-template-columns:1fr; }
@@ -125,7 +129,7 @@
       .team-candidate-row .candidate-action { grid-column:1 / -1; }
     }
     @media (max-width:420px) {
-      .team-candidate-row, .candidate-details-grid { grid-template-columns:1fr; }
+      .team-candidate-row { grid-template-columns:1fr; }
       .team-candidate-row .candidate-action { grid-column:auto; }
     }
   </style>
@@ -217,10 +221,18 @@
 
   <div id="candidate-details-modal" class="modal-layer" hidden role="dialog" aria-modal="true" aria-labelledby="candidate-details-title">
     <section class="modal-card candidate-details-card">
-      <h2 id="candidate-details-title">פרטי מועמד</h2>
-      <p id="candidate-details-subtitle"></p>
-      <div id="candidate-details-content" class="candidate-details-grid"></div>
-      <div class="modal-actions">
+      <div class="candidate-details-head">
+        <div>
+          <h2 id="candidate-details-title" style="margin:0">כרטיס מועמד</h2>
+          <p id="candidate-details-subtitle" style="margin:3px 0 0; font-size:12px; color:var(--text-muted)"></p>
+        </div>
+        <div style="display:flex; align-items:center; gap:7px">
+          <button type="button" class="btn btn-ghost" style="min-height:38px; padding:6px 11px; font-size:12px" onclick="refreshCandidateDetails()">↻ רענן</button>
+          <button type="button" class="btn btn-ghost" style="min-height:38px; padding:6px 11px" onclick="closeCandidateDetails()" aria-label="סגור">✕</button>
+        </div>
+      </div>
+      <div id="candidate-details-content" class="candidate-details-body"></div>
+      <div class="modal-actions" style="padding-top:8px; border-top:1px solid var(--border)">
         <div id="candidate-details-actions" class="candidate-action"></div>
         <button type="button" class="btn btn-ghost" onclick="closeCandidateDetails()">סגור</button>
       </div>

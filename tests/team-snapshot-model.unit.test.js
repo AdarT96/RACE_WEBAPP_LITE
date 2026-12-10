@@ -11,7 +11,7 @@ import {
   formatMetric
 } from '../frontend/js/team-snapshot-model.js';
 import { generalStationRace, isGeneralStationRace, normalizeAssessment } from '../frontend/js/evaluation-model.js';
-import { canViewCandidateIdentity } from '../frontend/js/roles.js';
+import { canViewCandidateIdentity, isShadowingEvaluator } from '../frontend/js/roles.js';
 
 const uid = 'eval-1';
 
@@ -437,6 +437,108 @@ test('formation snapshot: sequential ranks without "=", general notes only (excl
   assert.equal(weighted.score, 6); // (4*1 + 7*2) / 3 = 6
 });
 
+test('missing numeric score tracking in formation snapshot: flags verbal-only, measure-only, partial 1-of-2 traits, and untouched active candidates while ignoring verbal-only stations, untouched virtual stations, and withdrawn candidates', () => {
+  const tentMarchType = {
+    id: 'tentMarch',
+    name: 'מסע אוהל',
+    measure: 'general',
+    rounds: false,
+    params: []
+  };
+  const stationMap = { '01': 'jerrycans', '02': 'stretcher', '03': 'tentMarch', '04': 'jerrycans' };
+  const catalogTypes = { jerrycans: jerrycansType, stretcher: stretcherType, tentMarch: tentMarchType };
+  const stationTypeForRace = r => catalogTypes[stationMap[r.station]] || jerrycansType;
+
+  // Station 01 (jerrycans, roundless, visited because 101 was scored; participantIds is [] like gatherGeneralStationRaces)
+  const st01 = generalStationRace({ eventId: 'ev-1', team: '01', station: '01', participantIds: [] });
+  // Station 02 (stretcher, 2 params: activity + social_intelligence, real round started by operator)
+  const st02 = makeRace('r-02-1', '02', 1, ['101', '102', '103', '104', '105'], 'stopped');
+  // Station 03 (tentMarch, verbal-only params: [], visited with comments -> MUST NEVER flag missing numeric!)
+  const st03 = generalStationRace({ eventId: 'ev-1', team: '01', station: '03', participantIds: [] });
+  // Station 04 (jerrycans, untouched synthetic virtual placeholder for selectedStation -> MUST NEVER flag!)
+  const st04UntouchedVirtual = generalStationRace({
+    eventId: 'ev-1',
+    team: '01',
+    station: '04',
+    participantIds: ['101', '102', '103', '104']
+  });
+
+  const assessmentsByRace = new Map([
+    [st01.id, makeAssessment({
+      '101': { scores: { resilience: 6 }, measurement: 15 },
+      // 102 has verbal comment + reps ONLY, no 1-7 numeric trait score -> missing!
+      '102': { scores: {}, measurement: 12, comments: [{ id: 'c1', text: 'התאמץ מאוד', createdAt: 10 }] },
+      // 103 & 104 completely untouched on st01 -> missing!
+      // 105 withdrawn -> never counted in active missingNumericSummary
+    })],
+    [st02.id, makeAssessment({
+      // 101 scored on BOTH traits -> complete!
+      '101': { scores: { activity: 7, social_intelligence: 6 } },
+      // 102 scored on ONLY 1 of 2 traits -> partial missing ('אינטליגנציה חברתית')!
+      '102': { scores: { activity: 5 } },
+      // 103 has verbal comment ONLY -> missing!
+      '103': { scores: {}, comments: [{ id: 'c2', text: 'שקט בסבב', createdAt: 11 }] },
+      // 104 scored on BOTH traits -> complete on st02 (still missing st01)!
+      '104': { scores: { activity: 4, social_intelligence: 5 } }
+    })],
+    [st03.id, makeAssessment({
+      '101': { scores: {}, comments: [{ id: 'c3', text: 'מסע אוהל תקין', createdAt: 12 }] }
+    })]
+  ]);
+
+  const snap = buildFormationSnapshot({
+    team: '01',
+    stationMap,
+    catalogTypes,
+    stationTypeForRace,
+    teamParticipants: ['101', '102', '103', '104', '105'],
+    candidates: candidatesFixture,
+    races: [st01, st02, st03, st04UntouchedVirtual],
+    assessmentsByRace,
+    arrivalsByRace: new Map([['r-02-1', { order: ['101', '102', '103', '104'] }]]),
+    evaluatorUid: uid
+  });
+
+  // Only st01 and st02 are visited numeric stations (st03 is verbal-only; st04 is untouched virtual)
+  assert.equal(snap.missingNumericSummary.visitedNumericStationCount, 2);
+
+  const byPid = new Map([...snap.ranked, ...snap.unranked, ...snap.withdrawn].map(r => [r.participantId, r]));
+
+  // 101: 0 missing
+  assert.equal(byPid.get('101').missingNumericCount, 0);
+  assert.deepEqual(byPid.get('101').missingNumericStations, []);
+
+  // 102: missing st01 (verbal+reps does NOT count as numeric trait score) + partial on st02 (missing social_intelligence)
+  assert.equal(byPid.get('102').missingNumericCount, 2);
+  assert.deepEqual(
+    byPid.get('102').missingNumericStations.map(m => [m.stationId, m.kind, m.missingParamNames]),
+    [
+      ['01', 'missing', ['חוסן וכושר הסתגלות']],
+      ['02', 'partial', ['אינטליגנציה חברתית']]
+    ]
+  );
+
+  // 103: unranked AND missing both st01 (untouched on roundless) and st02 (verbal-only)
+  assert.equal(byPid.get('103').missingNumericCount, 2);
+  assert.equal(byPid.get('103').stations.filter(s => s.missingNumeric).length, 2);
+
+  // 104: ranked via st02, missing st01 (injected into row.stations even though untouched on roundless st01!)
+  assert.equal(byPid.get('104').missingNumericCount, 1);
+  assert.equal(byPid.get('104').missingNumericStations[0].stationId, '01');
+  assert.equal(byPid.get('104').stations.some(s => s.stationId === '01' && s.missingNumeric), true);
+
+  // 105: withdrawn -> never included in missingNumericSummary
+  assert.equal(snap.missingNumericSummary.candidatesWithMissingCount, 3); // 102, 103, 104
+  assert.equal(snap.missingNumericSummary.totalMissingCount, 5); // 102(2) + 103(2) + 104(1)
+  assert.deepEqual(
+    snap.missingNumericSummary.byStation.map(s => [s.stationId, s.missingCandidates.map(c => `${c.participantId}:${c.kind}`)]),
+    [
+      ['01', ['102:missing', '103:missing', '104:missing']],
+      ['02', ['102:partial', '103:missing']]
+    ]
+  );
+});
+
 const appHtml = readFileSync(new URL('../frontend/app.html', import.meta.url), 'utf8');
 function extractFromApp(startMarker, endMarker) {
   const start = appHtml.indexOf(startMarker);
@@ -496,6 +598,7 @@ test('snapshot UI controller: guards loading/error states, discards late respons
     generalStationRace,
     isGeneralStationRace,
     canViewCandidateIdentity,
+    isShadowingEvaluator,
     uniqueParticipantIds: arr => [...new Set((arr || []).map(v => String(v || '').trim()).filter(Boolean))],
     privateNotesRepository: {
       get: async (_team, pid) => pid === '201'
@@ -666,7 +769,44 @@ test('snapshot UI controller: guards loading/error states, discards late respons
   assert.equal(getElementById('snapshot-error-box').hidden, false);
   assert.match(getElementById('snapshot-error-text').textContent, /network down/);
 
-  // 6. Operator role cannot open snapshot
+  // 6. Missing numeric score banner, filter toggle, and quick-jump to station evaluation in formation view
+  ctx.currentUser = { uid, role: 'evaluator', team: 2, shadowing: true };
+  ctx.selectedTeam = '02';
+  ctx.selectedStation = '01';
+  ctx.location.hash = '#snapshot/formation';
+  ctx.applyAppRoute = () => {};
+  let jumpedStation = '';
+  ctx.window.onStationChange = async st => { jumpedStation = st; };
+  ctx.pendingEvaluationTarget = null;
+  ctx.candidatesByTeam.set('02', [
+    { participantId: '201', team: '02', fullName: 'שם חסוי 201', status: 'active' },
+    { participantId: '202', team: '02', fullName: 'שם חסוי 202', status: 'active' }
+  ]);
+  ctx.teamsCache['02'] = { participants: ['201', '202'], stationMap: { '02': 'jerrycans' } };
+  ctx.invalidateTeamSnapshotCache();
+  await ctx.renderTeamSnapshotView();
+
+  // Privacy note reflects shadowing status ("חפיפה")
+  assert.match(getElementById('snapshot-privacy-note').textContent, /חפיפה/);
+  // 201 has resilience:7 on st02, 202 has NO numeric score on visited st02 -> missing banner flags #202!
+  assert.equal(getElementById('snapshot-missing-box').hidden, false);
+  assert.match(getElementById('snapshot-missing-box').innerHTML, /חסר ניקוד מספרי/);
+  assert.match(getElementById('snapshot-missing-box').innerHTML, /#202/);
+  assert.doesNotMatch(getElementById('snapshot-missing-box').innerHTML, /#201/);
+
+  // Filter toggle ("סנן לחסרי ציון") hides #201 (complete) and shows only #202 (missing)
+  ctx.window.toggleSnapshotOnlyMissing();
+  await new Promise(r => setTimeout(r, 0));
+  assert.doesNotMatch(getElementById('snapshot-ranked-list').innerHTML, /מועמד #201/);
+  assert.match(getElementById('snapshot-unranked-list').innerHTML, /מועמד #202/);
+
+  // Quick-jump closes snapshot, sets pendingEvaluationTarget, and switches to station '02'
+  await ctx.window.jumpToStationEvaluation('02', '202');
+  assert.equal(ctx.location.hash, '');
+  assert.equal(jumpedStation, '02');
+  assert.deepEqual({ ...ctx.pendingEvaluationTarget }, { team: '02', stationId: '02', participantId: '202' });
+
+  // 7. Operator role cannot open snapshot
   ctx.currentUser = { uid: 'op-1', role: 'operator', team: '01' };
   ctx.location.hash = '#station';
   ctx.window.openTeamSnapshot('station');

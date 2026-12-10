@@ -391,7 +391,9 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
       const existingById = new Map(existing.docs.map(item => [item.id, item.data()]));
       const assignment = value => {
         const member = value ? normalizeEventStaff(value) : null;
-        return member && member.active !== false ? `${member.role}|${member.team}` : 'none';
+        return member && member.active !== false
+          ? `${member.role}|${member.team}|${member.shadowing === true ? '1' : '0'}`
+          : 'none';
       };
       let toWrite = members;
       let toRemove = existing.docs.filter(item => !members.some(member => member.uid === item.id) && item.data().active !== false);
@@ -409,8 +411,12 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
       const nextIds = new Set(members.map(member => member.uid));
       const operations = toWrite.map(member => batch => {
         const previous = existingById.get(member.uid);
+        const shadowingField = (member.shadowing === true || previous?.shadowing === true)
+          ? { shadowing: member.shadowing === true }
+          : {};
         batch.set(staffRef(eventId, member.uid), {
           ...member,
+          ...shadowingField,
           eventId:String(eventId),
           updatedAt:serverTimestamp(), updatedBy:uid,
           ...(previous ? {} : { createdAt:serverTimestamp(), createdBy:uid })
@@ -426,6 +432,7 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
         toWrite.forEach(member => operations.push(batch => batch.update(doc(db, 'users', member.uid), {
           role:member.role,
           team:roleNeedsTeam(member.role) ? Number(member.team) : null,
+          shadowing:member.role === 'evaluator' && member.shadowing === true,
           updatedAt:serverTimestamp()
         })));
       }
@@ -482,6 +489,7 @@ export function createEventSetupRepository(db, adminUser, { stationMapFactory = 
         members.forEach(member => transaction.update(doc(db, 'users', member.uid), {
           role:member.role,
           team:roleNeedsTeam(member.role) ? Number(member.team) : null,
+          shadowing:member.role === 'evaluator' && member.shadowing === true,
           updatedAt:serverTimestamp()
         }));
         transaction.update(eventReference, {

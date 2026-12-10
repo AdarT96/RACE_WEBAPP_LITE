@@ -132,3 +132,54 @@ test('adjutancy staff never inherit a team', () => {
   assert.deepEqual(normalizeEventStaff({ uid:'a', role:'adjutant', team:'05' }),
     { uid:'a', displayName:'', role:'adjutant', team:'', active:true });
 });
+
+test('3rd shadowing evaluator is normalized cleanly, excluded from the 2-regular-evaluator minimum, and allowed without warning', () => {
+  assert.deepEqual(
+    normalizeEventStaff({ uid: 's1', displayName: 'רועי', role: 'evaluator', team: 1, shadowing: true }),
+    { uid: 's1', displayName: 'רועי', role: 'evaluator', team: '01', active: true, shadowing: true }
+  );
+  // Non-evaluator cannot carry shadowing: true
+  assert.deepEqual(
+    normalizeEventStaff({ uid: 'o1', displayName: 'אדם', role: 'operator', team: 1, shadowing: true }),
+    { uid: 'o1', displayName: 'אדם', role: 'operator', team: '01', active: true }
+  );
+
+  const oneTeamSchedule = { ...schedule, teamIds: ['01'] };
+  const candidates = [{ team: '01', participantId: '101', fullName: 'נועם', nationalId: '039284906' }];
+
+  // 1 regular + 1 shadowing -> still warns that only 1 regular evaluator is assigned (since shadowing doesn't count in calculations)
+  const oneRegularPlusShadow = eventSetupReadiness({
+    event: { name: 'אירוע' }, schedule: oneTeamSchedule, teams: [{ id: '01' }], candidates,
+    staff: [
+      { uid: 'o1', role: 'operator', team: '01' },
+      { uid: 'e1', role: 'evaluator', team: '01' },
+      { uid: 'e3', role: 'evaluator', team: '01', shadowing: true }
+    ]
+  });
+  assert.ok(oneRegularPlusShadow.warnings.some(w => w.includes('ההמלצה היא לפחות 2')));
+
+  // 2 regular + 1 shadowing -> ideal 3-evaluator team setup, zero evaluator warnings!
+  const twoRegularPlusShadow = eventSetupReadiness({
+    event: { name: 'אירוע' }, schedule: oneTeamSchedule, teams: [{ id: '01' }], candidates,
+    staff: [
+      { uid: 'o1', role: 'operator', team: '01' },
+      { uid: 'e1', role: 'evaluator', team: '01' },
+      { uid: 'e2', role: 'evaluator', team: '01' },
+      { uid: 'e3', role: 'evaluator', team: '01', shadowing: true }
+    ]
+  });
+  assert.equal(twoRegularPlusShadow.warnings.filter(w => w.includes('מעריכ')).length, 0);
+
+  // 3 regular evaluators (forgot to mark 3rd as חפיפה) -> helpful reminder warning, still canActivate
+  const threeRegularNoShadow = eventSetupReadiness({
+    event: { name: 'אירוע' }, schedule: oneTeamSchedule, teams: [{ id: '01' }], candidates,
+    staff: [
+      { uid: 'o1', role: 'operator', team: '01' },
+      { uid: 'e1', role: 'evaluator', team: '01' },
+      { uid: 'e2', role: 'evaluator', team: '01' },
+      { uid: 'e3', role: 'evaluator', team: '01' }
+    ]
+  });
+  assert.equal(threeRegularNoShadow.canActivate, true);
+  assert.ok(threeRegularNoShadow.warnings.some(w => w.includes('חפיפה')));
+});

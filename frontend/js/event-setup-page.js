@@ -216,6 +216,7 @@ function renderStaff() {
     const selected = staffMemberSelection(user);
     const role = selected?.role || (EVENT_STAFF_ROLES.includes(user.role) ? user.role : ROLES.EVALUATOR);
     const team = selected?.team || padTeam(user.team) || teams[0] || '';
+    const shadowing = selected ? Boolean(selected.shadowing) : Boolean(user.shadowing);
     return `<div class="staff-row" data-staff-row data-uid="${escapeHtml(user.uid)}">
       <label class="staff-identity"><input data-field="selected" type="checkbox" ${selected ? 'checked' : ''}>
         <span><strong>${escapeHtml(user.name || user.email || user.uid)}</strong><br><small>${escapeHtml(user.email || '')}</small></span></label>
@@ -227,6 +228,11 @@ function renderStaff() {
         ${teams.map(id => `<option value="${id}" ${id === team ? 'selected' : ''}>צוות ${Number(id)}</option>`).join('')}
       </select>
       <span data-team-scope ${roleNeedsTeam(role) ? 'hidden' : ''}>כל הגיבוש</span>
+      <label class="staff-shadowing" data-shadowing-wrap ${role === ROLES.EVALUATOR ? '' : 'hidden'}
+             title="מעריך שלישי בחפיפה — ממלא הכל והנתונים מוצגים, אך אינם נכנסים לחישובים">
+        <input type="checkbox" data-field="shadowing" ${shadowing ? 'checked' : ''}>
+        <span>חפיפה</span>
+      </label>
     </div>`;
   }).join('') || '<p>אין משתמשים זמינים לשיבוץ. יש לאשר משתמשים בפאנל המנהל.</p>';
 }
@@ -326,12 +332,14 @@ function selectedStaffFromDom() {
   return [...document.querySelectorAll('[data-staff-row]')].flatMap(row => {
     if (!row.querySelector('[data-field="selected"]').checked) return [];
     const role = row.querySelector('[data-field="role"]').value;
+    const shadowing = role === ROLES.EVALUATOR && Boolean(row.querySelector('[data-field="shadowing"]')?.checked);
     const user = users.find(item => item.uid === row.dataset.uid);
     return [{
       uid:row.dataset.uid,
       displayName:user?.name || user?.email || row.dataset.uid,
       role,
       team:roleNeedsTeam(role) ? row.querySelector('[data-field="team"]').value : '',
+      shadowing,
       active:true
     }];
   });
@@ -716,10 +724,19 @@ document.getElementById('confirm-candidate-import').addEventListener('click', as
 document.getElementById('staff-list').addEventListener('change', event => {
   const row = event.target.closest('[data-staff-row]');
   if (!row || event.target.dataset.field !== 'role') return;
+  const role = event.target.value;
   const teamSelect = row.querySelector('[data-field="team"]');
-  teamSelect.disabled = !roleNeedsTeam(event.target.value);
+  teamSelect.disabled = !roleNeedsTeam(role);
   teamSelect.hidden = teamSelect.disabled;
   row.querySelector('[data-team-scope]').hidden = !teamSelect.disabled;
+  const shadowWrap = row.querySelector('[data-shadowing-wrap]');
+  if (shadowWrap) {
+    shadowWrap.hidden = role !== ROLES.EVALUATOR;
+    if (role !== ROLES.EVALUATOR) {
+      const box = shadowWrap.querySelector('[data-field="shadowing"]');
+      if (box) box.checked = false;
+    }
+  }
 });
 document.getElementById('save-staff-button').addEventListener('click', async event => {
   const button = event.currentTarget;
