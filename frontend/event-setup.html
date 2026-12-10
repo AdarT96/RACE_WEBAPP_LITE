@@ -128,7 +128,15 @@
 
       <details id="staff-card" class="card setup-card collapsible-card">
         <summary class="setup-card-head collapsible-summary"><span class="setup-step-number">4</span><div><h2>אנשי צוות</h2><p>לכל צוות מומלץ מפק״צ אחד ולפחות שני מעריכים. חוסר יוצג כאזהרה בלבד.</p></div><span class="collapsible-chevron" aria-hidden="true">▾</span></summary>
+        <div class="staff-toolbar">
+          <label class="staff-search" for="staff-search">חיפוש אנשי צוות
+            <input id="staff-search" class="form-input" type="search" placeholder="שם או אימייל…" autocomplete="off" aria-controls="staff-list">
+          </label>
+          <span id="staff-count" class="setup-summary" role="status" aria-live="polite"></span>
+        </div>
+        <p class="staff-sort-hint">ממוינים לפי א׳–ב׳ · הבחירות נשמרות גם בזמן חיפוש</p>
         <div id="staff-list" class="staff-setup-list"></div>
+        <p id="staff-search-empty" hidden>לא נמצאו אנשי צוות התואמים לחיפוש. נסה שם אחר או נקה את החיפוש.</p>
         <button id="save-staff-button" class="btn btn-primary" type="button">שמור שיבוץ</button>
       </details>
 

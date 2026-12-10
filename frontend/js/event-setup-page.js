@@ -119,7 +119,7 @@ async function loadUsers() {
   const snapshot = await getDocs(collection(db, 'users'));
   users = snapshot.docs.map(item => ({ uid:item.id, ...item.data() }))
     .filter(user => user.role !== ROLES.ADMIN && user.approved === true)
-    .sort((left, right) => String(left.name || left.email || '').localeCompare(String(right.name || right.email || ''), 'he'));
+    .sort((left, right) => String(left.name || left.email || '').trim().localeCompare(String(right.name || right.email || '').trim(), 'he') || String(left.uid).localeCompare(String(right.uid)));
 }
 
 async function refreshBundle({ render = true } = {}) {
@@ -209,6 +209,28 @@ function staffMemberSelection(user) {
   return activeStaff().find(member => member.uid === user.uid) || null;
 }
 
+function staffSearchText(value) {
+  return String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('he').trim();
+}
+
+function filterStaff() {
+  const terms = staffSearchText(document.getElementById('staff-search').value).split(/\s+/).filter(Boolean);
+  const rows = [...document.querySelectorAll('[data-staff-row]')];
+  let visible = 0;
+  let selected = 0;
+  // Hide existing cards instead of rebuilding them: unsaved assignments survive
+  // every search, and saving includes selected cards outside the current filter.
+  for (const row of rows) {
+    row.hidden = !terms.every(term => row.dataset.search.includes(term));
+    if (!row.hidden) visible++;
+    const checked = row.querySelector('[data-field="selected"]').checked;
+    if (checked) selected++;
+    row.classList.toggle('is-selected', checked);
+  }
+  document.getElementById('staff-count').textContent = `${visible} מתוך ${rows.length} אנשי צוות · ${selected} נבחרו לשיבוץ`;
+  document.getElementById('staff-search-empty').hidden = !rows.length || visible > 0;
+}
+
 function renderStaff() {
   const teams = teamIds();
   const container = document.getElementById('staff-list');
@@ -216,19 +238,20 @@ function renderStaff() {
     const selected = staffMemberSelection(user);
     const role = selected?.role || (EVENT_STAFF_ROLES.includes(user.role) ? user.role : ROLES.EVALUATOR);
     const team = selected?.team || padTeam(user.team) || teams[0] || '';
-    return `<div class="staff-row" data-staff-row data-uid="${escapeHtml(user.uid)}">
+    return `<div class="staff-row" data-staff-row data-uid="${escapeHtml(user.uid)}" data-search="${escapeHtml(staffSearchText(`${user.name || ''} ${user.email || ''}`))}">
       <label class="staff-identity"><input data-field="selected" type="checkbox" ${selected ? 'checked' : ''}>
         <span><strong>${escapeHtml(user.name || user.email || user.uid)}</strong><br><small>${escapeHtml(user.email || '')}</small></span></label>
-      <select class="form-select" data-field="role">
+      <select class="form-select" data-field="role" aria-label="תפקיד של ${escapeHtml(user.name || user.email || user.uid)}">
         ${EVENT_STAFF_ROLES.map(value =>
           `<option value="${value}" ${role === value ? 'selected' : ''}>${escapeHtml(roleLabel(value))}</option>`).join('')}
       </select>
-      <select class="form-select" data-field="team" ${roleNeedsTeam(role) ? '' : 'disabled hidden'}>
+      <select class="form-select" data-field="team" aria-label="צוות של ${escapeHtml(user.name || user.email || user.uid)}" ${roleNeedsTeam(role) ? '' : 'disabled hidden'}>
         ${teams.map(id => `<option value="${id}" ${id === team ? 'selected' : ''}>צוות ${Number(id)}</option>`).join('')}
       </select>
       <span data-team-scope ${roleNeedsTeam(role) ? 'hidden' : ''}>כל הגיבוש</span>
     </div>`;
   }).join('') || '<p>אין משתמשים זמינים לשיבוץ. יש לאשר משתמשים בפאנל המנהל.</p>';
+  filterStaff();
 }
 
 function scheduleErrors() {
@@ -715,12 +738,15 @@ document.getElementById('confirm-candidate-import').addEventListener('click', as
 
 document.getElementById('staff-list').addEventListener('change', event => {
   const row = event.target.closest('[data-staff-row]');
-  if (!row || event.target.dataset.field !== 'role') return;
+  if (!row) return;
+  filterStaff();
+  if (event.target.dataset.field !== 'role') return;
   const teamSelect = row.querySelector('[data-field="team"]');
   teamSelect.disabled = !roleNeedsTeam(event.target.value);
   teamSelect.hidden = teamSelect.disabled;
   row.querySelector('[data-team-scope]').hidden = !teamSelect.disabled;
 });
+document.getElementById('staff-search').addEventListener('input', filterStaff);
 document.getElementById('save-staff-button').addEventListener('click', async event => {
   const button = event.currentTarget;
   setBusy(button, true);
