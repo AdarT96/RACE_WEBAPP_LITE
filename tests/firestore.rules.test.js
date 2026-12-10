@@ -714,11 +714,19 @@ test('a formation commander can register only as an unapproved global role', asy
     role: 'formation_commander', team: null, approved: false,
     createdAt: serverTimestamp()
   }));
-  const invalidTeamRole = userDb('invalid-team-role');
-  await assertFails(setDoc(doc(invalidTeamRole, 'users', 'invalid-team-role'), {
-    uid: 'invalid-team-role', name: 'לא תקין', email: 'bad@example.com',
+  const unassignedOperator = userDb('unassigned-operator');
+  await assertSucceeds(setDoc(doc(unassignedOperator, 'users', 'unassigned-operator'), {
+    uid: 'unassigned-operator', name: 'חדש', email: 'new-operator@example.com',
     role: 'operator', team: null, approved: false, createdAt: serverTimestamp()
   }));
+  const unassignedEvaluator = userDb('unassigned-evaluator');
+  const evaluatorProfile = {
+    uid:'unassigned-evaluator', name:'חדש', email:'new-evaluator@example.com',
+    role:'evaluator', team:null, approved:false, createdAt:serverTimestamp()
+  };
+  await assertFails(setDoc(doc(unassignedEvaluator, 'users', 'unassigned-evaluator'), { ...evaluatorProfile, approved:true }));
+  await assertSucceeds(setDoc(doc(unassignedEvaluator, 'users', 'unassigned-evaluator'), evaluatorProfile));
+  await assertFails(updateDoc(doc(unassignedEvaluator, 'users', 'unassigned-evaluator'), { team:4 }));
   const selfAdmin = userDb('self-admin');
   await assertFails(setDoc(doc(selfAdmin, 'users', 'self-admin'), {
     uid: 'self-admin', name: 'לא מנהל', email: 'admin@example.com',

@@ -165,11 +165,10 @@ service cloud.firestore {
         request.resource.data.approved == false &&
         request.resource.data.createdAt == request.time &&
         request.resource.data.role in ['operator', 'evaluator', 'formation_commander', 'adjutant'] &&
-        ((request.resource.data.role in ['operator', 'evaluator'] &&
+        (request.resource.data.team == null ||
+         (request.resource.data.role in ['operator', 'evaluator'] &&
           request.resource.data.team is int &&
-          request.resource.data.team >= 1 && request.resource.data.team <= 20) ||
-         (request.resource.data.role in ['formation_commander', 'adjutant'] &&
-          request.resource.data.team == null));
+          request.resource.data.team >= 1 && request.resource.data.team <= 20));
 
       allow update: if signedIn() && request.auth.uid == uid &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'email']);

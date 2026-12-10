@@ -10,8 +10,7 @@ import { getAuth, createUserWithEmailAndPassword,
          onAuthStateChanged }          from "https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js";
 import { doc, setDoc,
          getDoc, serverTimestamp }     from "https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js";
-import { ROLES, destinationForRole, isKnownRole, roleNeedsTeam } from './roles.js';
-import { SCHEDULE_MAX_TEAMS } from './schedule-model.js';
+import { ROLES, destinationForRole, isKnownRole } from './roles.js';
 import { resolveActiveUserContext } from './active-user-context.js';
 import { openFirestore, getDocPatiently } from './firestore-cache.js';
 
@@ -83,9 +82,8 @@ async function registerUser() {
   const pass  = val('reg-pass');
   const pass2 = val('reg-pass2');
   const role  = val('reg-role');
-  const team  = val('reg-team');
 
-  if (!name || !email || !pass || !role || (roleNeedsTeam(role) && !team))
+  if (!name || !email || !pass || !role)
     return showMsg('reg-msg', 'יש למלא את כל השדות.');
   if (!isKnownRole(role) || role === ROLES.ADMIN)
     return showMsg('reg-msg', 'התפקיד שנבחר אינו תקין.');
@@ -94,9 +92,6 @@ async function registerUser() {
   if (pass !== pass2)
     return showMsg('reg-msg', 'הסיסמאות אינן תואמות.');
   
-  const teamNum = roleNeedsTeam(role) ? parseInt(team) : null;
-  if (roleNeedsTeam(role) && (isNaN(teamNum) || teamNum < 1 || teamNum > SCHEDULE_MAX_TEAMS))
-    return showMsg('reg-msg', `מספר צוות חייב להיות בין 1 ל-${SCHEDULE_MAX_TEAMS}.`);
 
   setLoading('reg-btn', true);
   const stopSlowNotice = slowNotice('reg-msg', 'השמירה מתעכבת — כנראה קליטה חלשה. נא לא לסגור את הדף.');
@@ -107,7 +102,7 @@ async function registerUser() {
       name,
       email,
       role,
-      team:      teamNum,
+      team:      null,
       approved:  false,
       createdAt: serverTimestamp()
     });
