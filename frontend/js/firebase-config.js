@@ -31,7 +31,9 @@ const APP_CONFIG = {
   // backend: 'googleai' = Gemini Developer API; 'agentplatform' = Vertex AI
   // (דורש חיוב, והתוכן לא משמש לאימון מודלים). יש להפעיל את AI Logic
   // בקונסולת Firebase של הפרויקט לפני השימוש.
-  interviewAi: { backend: "googleai", model: "gemini-4-hydrogen", location: "global" },
+  // appCheckSiteKey: מפתח האתר (ציבורי) של reCAPTCHA v3 שנרשם ב-App Check —
+  // AI Logic דוחה בקשות בלי אסימון App Check תקף.
+  interviewAi: { backend: "googleai", model: "gemini-4-hydrogen", location: "global", appCheckSiteKey: "" },
 
   // 17 station types are defined in js/station-types.js. Per-team ordering lives in Firestore `teams/{teamNumber}.stationMap`.
   stationCount: 17,

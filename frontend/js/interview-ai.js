@@ -10,6 +10,7 @@
 //   backend: 'googleai' (Gemini Developer API) | 'agentplatform' (Vertex, דורש חיוב)
 //   model:   מזהה המודל, למשל 'gemini-4-hydrogen'
 //   location: אזור ל-agentplatform (ברירת מחדל global)
+//   appCheckSiteKey: מפתח האתר (Site key) של reCAPTCHA v3 שנרשם ב-App Check
 
 import { INTERVIEW_FIELDS, extractionPrompt, parseExtraction } from './interview-model.js';
 
@@ -23,18 +24,30 @@ function settings() {
   return {
     backend: config.backend === 'agentplatform' ? 'agentplatform' : 'googleai',
     model: String(config.model || DEFAULT_INTERVIEW_MODEL),
-    location: String(config.location || 'global')
+    location: String(config.location || 'global'),
+    appCheckSiteKey: String(config.appCheckSiteKey || '')
   };
 }
 
+// App Check (reCAPTCHA v3) רק על המופע הנפרד של Gemini: השרת דוחה בקשה בלי
+// אסימון תקף, כך שאי אפשר להשתמש במכסת Gemini של הפרויקט מחוץ לאפליקציה.
+// שאר האפליקציה (Firestore, התחברות) לא משתמשת ב-App Check ולא מושפעת.
 async function loadModel(fields) {
-  const [{ initializeApp, getApps }, ai] = await Promise.all([
+  const [{ initializeApp, getApps }, ai, appCheck] = await Promise.all([
     import(`${SDK}/firebase-app.js`),
-    import(`${SDK}/firebase-ai.js`)
+    import(`${SDK}/firebase-ai.js`),
+    import(`${SDK}/firebase-app-check.js`)
   ]);
   const { getAI, getGenerativeModel, GoogleAIBackend, AgentPlatformBackend, Schema } = ai;
-  const app = getApps().find(item => item.name === 'interview-ai') ||
-    initializeApp(window.FIREBASE_CONFIG, 'interview-ai');
+  const { appCheckSiteKey } = settings();
+  if (!appCheckSiteKey) throw new Error('App Check לא הוגדר לקריאת טפסים (חסר appCheckSiteKey). פנה למנהל המערכת.');
+  let app = getApps().find(item => item.name === 'interview-ai');
+  if (!app) {
+    app = initializeApp(window.FIREBASE_CONFIG, 'interview-ai');
+    appCheck.initializeAppCheck(app, {
+      provider: new appCheck.ReCaptchaV3Provider(appCheckSiteKey), isTokenAutoRefreshEnabled: true
+    });
+  }
   const { backend, model, location } = settings();
   const instance = getAI(app, {
     backend: backend === 'agentplatform' ? new AgentPlatformBackend(location) : new GoogleAIBackend()
@@ -77,6 +90,9 @@ export function aiErrorMessage(error) {
   const text = String(error?.message || error || '');
   if (/api-not-enabled|not been used|disabled|SERVICE_DISABLED|AI Logic/i.test(text)) {
     return 'קריאת הטופס לא מופעלת בפרויקט (Firebase AI Logic). פנה למנהל המערכת. אפשר להקליד את השדות ידנית.';
+  }
+  if (/App Check|app-check|appCheck/i.test(text)) {
+    return 'אימות האפליקציה מול שירות הקריאה נכשל (App Check). רענן ונסה שוב; אם חוזר — פנה למנהל. אפשר להקליד ידנית.';
   }
   if (/quota|429|RESOURCE_EXHAUSTED/i.test(text)) return 'עומס על שירות הקריאה. נסה שוב בעוד דקה, או הקלד ידנית.';
   if (/network|fetch|Failed to fetch|offline/i.test(text)) return 'אין חיבור לשרת. אפשר להקליד ידנית ולסרוק שוב כשיש קליטה.';
