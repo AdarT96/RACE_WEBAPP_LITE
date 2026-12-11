@@ -155,7 +155,8 @@ test('doGet declares ensure_files and a bumped version', () => {
   assert.ok(info.features.includes('sync_batch'));
   assert.ok(info.features.includes('formation_catalog_v1'));
   assert.ok(info.features.includes('summary_sheet_v1'));
-  assert.match(info.version, /summary-sheet-v1/);
+  assert.ok(info.features.includes('interviews_sheet_v1'));
+  assert.match(info.version, /interviews-sheet-v1/);
 });
 
 // ───────────── "סדין כולל": קובץ אחד לאירוע, נבנה מחדש בכל שליחה ─────────────
@@ -266,4 +267,20 @@ test('batch write on existing tabs: no per-tab getSheetByName, about 5 Sheets ca
   assert.equal(env.counts['Spreadsheet.getSheets'], 2);             // פעם אחת לקובץ
   assert.equal(env.counts['Range.setValues'], 11);                  // כתיבה אחת לטאב
   assert.ok(env.sheetsCalls() <= 11 * 5 + 40, `too many Sheets calls: ${env.sheetsCalls()}`);
+});
+
+test('write_summary_sheet with sheetKind "interviews": its own file, one header row', () => {
+  const env = newEnv();
+  const summary = env.call({ type: 'write_summary_sheet', eventId: 'ev1', eventName: 'גיבוש', sheet: {
+    header1: ['צוות', 'חיילת', 'סטטוס'], header2: ['', '', ''], rows: [[1, 101, '']], merges: [] } });
+  const interviews = env.call({ type: 'write_summary_sheet', sheetKind: 'interviews', eventId: 'ev1', eventName: 'גיבוש', sheet: {
+    header1: ['צוות', 'מספר משתתף', 'מראיין', 'רקע'], header2: [], rows: [[1, 101, 'דנה', 'גר בחיפה'], ['לא נמצא באירוע', 999, 'דנה', '']] } });
+  assert.equal(interviews.success, true, interviews.message);
+  assert.notEqual(interviews.fileId, summary.fileId);
+  const tab = env.findSpreadsheetByName('ראיונות').getSheetByName('ראיונות');
+  assert.deepEqual(tab.getRange(1, 1, 3, 4).getValues(), [
+    ['צוות', 'מספר משתתף', 'מראיין', 'רקע'], [1, 101, 'דנה', 'גר בחיפה'], ['לא נמצא באירוע', 999, 'דנה', '']
+  ]);
+  assert.equal(tab._frozen, 1);
+  assert.equal(env.call({ type: 'write_summary_sheet', sheetKind: 'x', eventId: 'ev1', sheet: {} }).success, false);
 });

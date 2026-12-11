@@ -1070,6 +1070,61 @@ service cloud.firestore {
         allow delete: if purgeableEvent(eventId);
       }
 
+      // Interview station: an evaluator interviews any participant of the event
+      // (not only their own team). One document per interviewer and participant,
+      // {uid}_{participantId}. The interviewer reads and writes only their own and
+      // sees no participant data; the admin reads all (and the "ראיונות" sheet,
+      // which also resolves each number's team). Every interview is listed in the
+      // interviewer's interviewCounts document in the same write, so the
+      // formation commander and the admin see how many each evaluator entered
+      // without reading any interview.
+      match /interviews/{interviewId} {
+        function ownInterviewId() {
+          return signedIn() && interviewId.matches('^' + request.auth.uid + '_[0-9]+$');
+        }
+
+        function countsPath() {
+          return /databases/$(database)/documents/events/$(eventId)/interviewCounts/$(request.auth.uid);
+        }
+
+        function validInterview() {
+          let data = request.resource.data;
+          return data.keys().hasAll(['participantId', 'interviewerUid', 'interviewerName', 'fields', 'score', 'schemaVersion', 'updatedAt', 'createdAt']) &&
+            data.keys().hasOnly(['participantId', 'interviewerUid', 'interviewerName', 'fields', 'score', 'schemaVersion', 'updatedAt', 'createdAt']) &&
+            data.interviewerUid == request.auth.uid &&
+            data.participantId is string && data.participantId.matches('^[1-9][0-9]{0,8}$') &&
+            interviewId == request.auth.uid + '_' + data.participantId &&
+            data.interviewerName is string && data.interviewerName.size() <= 120 &&
+            data.fields is map && data.fields.size() <= 20 &&
+            (data.score == null || (data.score is int && data.score >= 1 && data.score <= 7)) &&
+            data.schemaVersion == 1 && data.updatedAt == request.time && data.createdAt is timestamp;
+        }
+
+        allow get: if isAdmin() || ownInterviewId();
+        allow list: if isAdmin() || (signedIn() && resource.data.interviewerUid == request.auth.uid);
+        allow create: if isActiveEvent(eventId) && isApprovedRole('evaluator') && ownInterviewId() &&
+          validInterview() && request.resource.data.createdAt == request.time &&
+          existsAfter(countsPath()) && request.resource.data.participantId in getAfter(countsPath()).data.participantIds;
+        allow update: if isActiveEvent(eventId) && isApprovedRole('evaluator') && ownInterviewId() &&
+          validInterview() && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if purgeableEvent(eventId) || isAdmin() ||
+          (isActiveEvent(eventId) && ownInterviewId() &&
+           !(resource.data.participantId in getAfter(countsPath()).data.participantIds));
+      }
+
+      // How many interviews each evaluator entered: the participant numbers only.
+      match /interviewCounts/{interviewerUid} {
+        allow read: if isAdmin() || isFormationCommander() || (signedIn() && request.auth.uid == interviewerUid);
+        allow create, update: if isActiveEvent(eventId) && isApprovedRole('evaluator') &&
+          signedIn() && request.auth.uid == interviewerUid &&
+          request.resource.data.keys().hasAll(['interviewerName', 'participantIds', 'updatedAt']) &&
+          request.resource.data.keys().hasOnly(['interviewerName', 'participantIds', 'updatedAt']) &&
+          request.resource.data.interviewerName is string && request.resource.data.interviewerName.size() <= 120 &&
+          request.resource.data.participantIds is list && request.resource.data.participantIds.size() <= 1000 &&
+          request.resource.data.updatedAt == request.time;
+        allow delete: if purgeableEvent(eventId);
+      }
+
       // Summary evaluation (fit for the role, 1-7; boys also integrity): one
       // document per evaluator or team operator, {team}_{uid}. Like station
       // evaluations, everyone reads and writes only their own; admin reads all.

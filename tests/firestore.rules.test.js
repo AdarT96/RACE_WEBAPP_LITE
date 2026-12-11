@@ -20,6 +20,7 @@ import { createMessagesRepository } from './helpers/messages-repository.js';
 import { createEvaluationRepository } from './helpers/evaluation-repository.js';
 import { createIntakeRepository, IntakeMoveBlockedError } from './helpers/intake-repository.js';
 import { createSummaryEvaluationRepository } from './helpers/summary-evaluation-repository.js';
+import { createInterviewRepository } from './helpers/interview-repository.js';
 import { candidateRowsFromMatrix, buildCandidateRosterImport } from '../frontend/js/candidate-roster-import.js';
 import { generalStationRaceId } from '../frontend/js/evaluation-model.js';
 
@@ -2348,6 +2349,52 @@ test('event map: only the admin prepares a draft event map; the commander delete
   await assertSucceeds(setDoc(mapRef(userDb('admin1')), mapPayload('admin1')));
   await assertFails(deleteDoc(mapRef(userDb('evaluator1'))));
   await assertSucceeds(deleteDoc(mapRef(userDb('formation1'))));
+});
+
+// ---- ראיונות (events/{eventId}/interviews + interviewCounts) ----
+test('interviews: any evaluator interviews any participant; sees only own; commander sees only the counts', async () => {
+  const one = createInterviewRepository(userDb('evaluator1'), { uid: 'evaluator1', name: 'מעריך 1' });
+  const two = createInterviewRepository(userDb('evaluator2'), { uid: 'evaluator2', name: 'מעריך 2' });
+  // 200 is in team 02 — evaluator1 (team 01) interviews him anyway
+  await one.save('event-1', { participantId: '200', fields: { background: 'רקע', motivation: 'מוטיבציה' }, score: 6 }, { created: true });
+  await one.save('event-1', { participantId: '100', fields: { strengths: 'חוזקה' }, score: null }, { created: true });
+  await two.save('event-1', { participantId: '200', fields: { impression: 'טוב' }, score: 4 }, { created: true });
+  // an update keeps createdAt and needs no counter change
+  await one.save('event-1', { participantId: '200', fields: { background: 'רקע מתוקן' }, score: 5 });
+  const mine = (await getDocs(query(collection(userDb('evaluator1'), 'events', 'event-1', 'interviews'),
+    where('interviewerUid', '==', 'evaluator1')))).docs.map(item => item.data());
+  assert.deepEqual(mine.map(item => item.participantId).sort(), ['100', '200']);
+  assert.equal(mine.find(item => item.participantId === '200').fields.background, 'רקע מתוקן');
+
+  // privacy: nobody else reads an interview — not another evaluator, operator or commander
+  const ref = (db, id) => doc(db, 'events', 'event-1', 'interviews', id);
+  await assertFails(getDoc(ref(userDb('evaluator2'), 'evaluator1_200')));
+  await assertFails(getDoc(ref(userDb('formation1'), 'evaluator1_200')));
+  await assertFails(getDoc(ref(userDb('operator1'), 'evaluator1_200')));
+  await assertFails(getDocs(collection(userDb('evaluator1'), 'events', 'event-1', 'interviews')));
+  await assertFails(getDocs(collection(userDb('formation1'), 'events', 'event-1', 'interviews')));
+  assert.equal((await createInterviewRepository(userDb('admin1'), { uid: 'admin1' }).listAll('event-1')).length, 3);
+
+  // the commander and the admin see how many each evaluator entered, not the content
+  const counts = async db => (await getDocs(collection(db, 'events', 'event-1', 'interviewCounts'))).docs
+    .map(item => [item.id, item.data().participantIds.length]).sort();
+  assert.deepEqual(await counts(userDb('formation1')), [['evaluator1', 2], ['evaluator2', 1]]);
+  assert.deepEqual(await counts(userDb('admin1')), [['evaluator1', 2], ['evaluator2', 1]]);
+  await assertFails(getDocs(collection(userDb('evaluator1'), 'events', 'event-1', 'interviewCounts')));
+
+  // writes: an interview without its counter entry, for someone else, or by a non-evaluator is refused
+  const payload = (uid, pid) => ({ participantId: pid, interviewerUid: uid, interviewerName: 'x', fields: {}, score: null,
+    schemaVersion: 1, updatedAt: serverTimestamp(), createdAt: serverTimestamp() });
+  await assertFails(setDoc(ref(userDb('evaluator1'), 'evaluator1_300'), payload('evaluator1', '300')));
+  await assertFails(setDoc(ref(userDb('evaluator1'), 'evaluator2_300'), payload('evaluator2', '300')));
+  await assertFails(setDoc(ref(userDb('operator1'), 'operator1_300'), payload('operator1', '300')));
+  await assertFails(setDoc(doc(userDb('evaluator1'), 'events', 'event-1', 'interviewCounts', 'evaluator2'),
+    { interviewerName: 'x', participantIds: ['1'], updatedAt: serverTimestamp() }));
+
+  // delete: own interview, together with its counter entry
+  await one.remove('event-1', '100');
+  assert.deepEqual(await counts(userDb('formation1')), [['evaluator1', 1], ['evaluator2', 1]]);
+  await assertFails(deleteDoc(ref(userDb('evaluator1'), 'evaluator1_200')));
 });
 
 // ---- הערכה מסכמת (events/{eventId}/summaryEvaluations) ----

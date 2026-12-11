@@ -197,6 +197,16 @@ function attachEvent(nextEventId) {
     publishedSchedule = null;
     renderDashboard();
   }));
+  // ראיונות: רק כמה הזין כל מעריך (מסמכי הספירה, בלי תוכן). ברקע, אחרי הדשבורד.
+  foreground.background(() => {
+    const subscribedFor = nextEventId;
+    if (eventId !== subscribedFor) return;
+    eventSubscriptions.push(onSnapshot(collection(db, 'events', subscribedFor, 'interviewCounts'), snapshot => {
+      renderInterviewCounts(snapshot.docs.map(item => ({
+        name: String(item.data().interviewerName || item.id), count: (item.data().participantIds || []).length
+      })));
+    }, () => renderInterviewCounts(null)));
+  });
   eventSubscriptions.push(onSnapshot(query(collection(db, 'issue_reports'),
     where('eventId', '==', eventId),
     where('schemaVersion', '==', ISSUE_REPORT_SCHEMA_VERSION)), snapshot => {
@@ -205,6 +215,27 @@ function attachEvent(nextEventId) {
   }, () => {
     issueReports = [];
     renderDashboard();
+  }));
+}
+
+function renderInterviewCounts(rows) {
+  const box = document.getElementById('interview-counts');
+  if (!box) return;
+  if (rows === null) { box.textContent = 'לא ניתן לטעון את ספירת הראיונות.'; return; }
+  const list = rows.filter(row => row.count > 0)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'he'));
+  if (!list.length) { box.textContent = 'עוד לא הוזנו ראיונות.'; return; }
+  const total = list.reduce((sum, row) => sum + row.count, 0);
+  box.replaceChildren(...list.map(row => {
+    const line = document.createElement('div');
+    line.className = 'reason-bar';
+    line.style.cssText = 'display:flex; justify-content:space-between; gap:8px; padding:4px 0';
+    const name = document.createElement('span'); name.textContent = row.name;
+    const count = document.createElement('strong'); count.textContent = String(row.count);
+    line.append(name, count);
+    return line;
+  }), Object.assign(document.createElement('div'), {
+    textContent: `סה״כ ${total} ראיונות`, style: 'margin-top:6px; color:var(--text-muted); font-size:12px'
   }));
 }
 

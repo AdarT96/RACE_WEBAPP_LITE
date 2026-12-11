@@ -27,6 +27,18 @@ const APP_CONFIG = {
   // Team count for registration.
   maxTeamNumber: 20,
 
+  // תחנת "ראיונות": קריאת טופס בכתב יד ב-Gemini דרך Firebase AI Logic.
+  // backend: 'googleai' = Gemini Developer API; 'agentplatform' = Vertex AI
+  // (דורש חיוב, והתוכן לא משמש לאימון מודלים). יש להפעיל את AI Logic
+  // בקונסולת Firebase של הפרויקט לפני השימוש.
+  // App Check: AI Logic דוחה בקשות בלי אסימון App Check תקף. appCheckSiteKey הוא
+  // מפתח האתר (ציבורי) שנרשם ב-App Check; appCheckProvider: "enterprise" (Fraud
+  // Defense / reCAPTCHA Enterprise) או "v3" (reCAPTCHA Classic).
+  interviewAi: {
+    backend: "googleai", model: "gemini-4-hydrogen", location: "global",
+    appCheckProvider: "enterprise", appCheckSiteKey: "6LfB-UQuAAAAALTgr2FA-sVwx1-xOWceKsF2331X"
+  },
+
   // 17 station types are defined in js/station-types.js. Per-team ordering lives in Firestore `teams/{teamNumber}.stationMap`.
   stationCount: 17,
   defaultStationNames: {
