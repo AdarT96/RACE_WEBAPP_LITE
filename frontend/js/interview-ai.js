@@ -25,11 +25,12 @@ function settings() {
     backend: config.backend === 'agentplatform' ? 'agentplatform' : 'googleai',
     model: String(config.model || DEFAULT_INTERVIEW_MODEL),
     location: String(config.location || 'global'),
-    appCheckSiteKey: String(config.appCheckSiteKey || '')
+    appCheckSiteKey: String(config.appCheckSiteKey || ''),
+    appCheckProvider: config.appCheckProvider === 'v3' ? 'v3' : 'enterprise'
   };
 }
 
-// App Check (reCAPTCHA v3) רק על המופע הנפרד של Gemini: השרת דוחה בקשה בלי
+// App Check (Fraud Defense / reCAPTCHA) רק על המופע הנפרד של Gemini: השרת דוחה בקשה בלי
 // אסימון תקף, כך שאי אפשר להשתמש במכסת Gemini של הפרויקט מחוץ לאפליקציה.
 // שאר האפליקציה (Firestore, התחברות) לא משתמשת ב-App Check ולא מושפעת.
 async function loadModel(fields) {
@@ -39,13 +40,16 @@ async function loadModel(fields) {
     import(`${SDK}/firebase-app-check.js`)
   ]);
   const { getAI, getGenerativeModel, GoogleAIBackend, AgentPlatformBackend, Schema } = ai;
-  const { appCheckSiteKey } = settings();
+  const { appCheckSiteKey, appCheckProvider } = settings();
   if (!appCheckSiteKey) throw new Error('App Check לא הוגדר לקריאת טפסים (חסר appCheckSiteKey). פנה למנהל המערכת.');
   let app = getApps().find(item => item.name === 'interview-ai');
   if (!app) {
     app = initializeApp(window.FIREBASE_CONFIG, 'interview-ai');
     appCheck.initializeAppCheck(app, {
-      provider: new appCheck.ReCaptchaV3Provider(appCheckSiteKey), isTokenAutoRefreshEnabled: true
+      provider: appCheckProvider === 'v3'
+        ? new appCheck.ReCaptchaV3Provider(appCheckSiteKey)
+        : new appCheck.ReCaptchaEnterpriseProvider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true
     });
   }
   const { backend, model, location } = settings();
