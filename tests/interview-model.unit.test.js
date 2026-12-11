@@ -66,3 +66,15 @@ test('image compression keeps a long side of 2000 px (readable handwriting) and 
   assert.deepEqual(scaledSize(3000, 4000, 1600), { width: 1200, height: 1600 });
   assert.deepEqual(scaledSize(1200, 900), { width: 1200, height: 900 });
 });
+
+test('free text catches everything on the form that fits no other field', async () => {
+  const { FREE_TEXT_KEY } = await import('../frontend/js/interview-model.js');
+  assert.equal(INTERVIEW_FIELDS.at(-1).key, FREE_TEXT_KEY);
+  const prompt = extractionPrompt();
+  assert.match(prompt, /אל תשאיר טקסט מהטופס בחוץ/);
+  assert.ok(prompt.includes(`"${FREE_TEXT_KEY}"`));
+  const result = parseExtraction(JSON.stringify({ background: '', freeText: 'תחביבים: ריצה\nמשפט אישי: לא מוותרת' }));
+  assert.equal(result.fields.freeText, 'תחביבים: ריצה\nמשפט אישי: לא מוותרת');
+  // a field list without free text gets no catch-all instruction
+  assert.doesNotMatch(extractionPrompt(INTERVIEW_FIELDS.slice(0, 2)), /אל תשאיר טקסט/);
+});
