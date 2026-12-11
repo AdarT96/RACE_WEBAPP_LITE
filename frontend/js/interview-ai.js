@@ -85,20 +85,37 @@ export async function readInterviewForm(images, fields = INTERVIEW_FIELDS) {
       ...images.map(image => ({ inlineData: { mimeType: image.mimeType, data: image.base64 } }))
     ]);
   } catch (error) {
+    console.error('[interview-ai] generateContent failed:', error);
     throw new Error(aiErrorMessage(error));
   }
   return parseExtraction(result.response.text(), fields);
 }
 
+// הודעה למעריך לפי הסיבה האמיתית. שגיאות של ה-SDK נראות כך:
+// "AI: Error fetching from https://…: [404 Not Found] models/… is not found (AI/fetch-error)"
+// — המילה fetching אינה אומרת שאין רשת; קובעים לפי הקוד שבסוגריים. הפרט
+// מהשרת מצורף, כדי שאפשר יהיה לדעת מה לתקן.
 export function aiErrorMessage(error) {
   const text = String(error?.message || error || '');
-  if (/api-not-enabled|not been used|disabled|SERVICE_DISABLED|AI Logic/i.test(text)) {
-    return 'קריאת הטופס לא מופעלת בפרויקט (Firebase AI Logic). פנה למנהל המערכת. אפשר להקליד את השדות ידנית.';
+  const status = Number((text.match(/\[(\d{3})\b/) || [])[1] || error?.customErrorData?.status || 0);
+  const detail = (text.includes(']') ? text.replace(/^[\s\S]*?\]\s*/, '') : '')
+    .replace(/\s*\((?:AI|appCheck)\/[^)]*\)\s*$/, '').trim().slice(0, 180);
+  const withDetail = message => (detail ? `${message} [${status || ''} ${detail}]` : message);
+  if (/App Check|appCheck|app-check|recaptcha/i.test(text)) {
+    return withDetail('אימות האפליקציה מול שירות הקריאה נכשל (App Check). רענן ונסה שוב; אם חוזר — פנה למנהל. אפשר להקליד ידנית.');
   }
-  if (/App Check|app-check|appCheck/i.test(text)) {
-    return 'אימות האפליקציה מול שירות הקריאה נכשל (App Check). רענן ונסה שוב; אם חוזר — פנה למנהל. אפשר להקליד ידנית.';
+  if (status === 404 || /is not found|not supported for generateContent/i.test(text)) {
+    return withDetail('מודל הקריאה לא נמצא בשירות (הגדרת המודל). פנה למנהל. אפשר להקליד ידנית.');
   }
-  if (/quota|429|RESOURCE_EXHAUSTED/i.test(text)) return 'עומס על שירות הקריאה. נסה שוב בעוד דקה, או הקלד ידנית.';
-  if (/network|fetch|Failed to fetch|offline/i.test(text)) return 'אין חיבור לשרת. אפשר להקליד ידנית ולסרוק שוב כשיש קליטה.';
-  return 'קריאת הטופס נכשלה: ' + text.slice(0, 160);
+  if (status === 403 || /SERVICE_DISABLED|api-not-enabled|not been used|PERMISSION_DENIED/i.test(text)) {
+    return withDetail('שירות הקריאה (Firebase AI Logic) לא מופעל או חסום בפרויקט. פנה למנהל. אפשר להקליד ידנית.');
+  }
+  if (status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(text)) {
+    return withDetail('עומס או מכסה על שירות הקריאה. נסה שוב בעוד דקה, או הקלד ידנית.');
+  }
+  if (status >= 400) return withDetail(`שירות הקריאה דחה את הבקשה (${status}). אפשר להקליד ידנית.`);
+  if (/Failed to fetch|NetworkError|network request failed|offline|ERR_INTERNET/i.test(text)) {
+    return 'אין חיבור לשרת. אפשר להקליד ידנית ולסרוק שוב כשיש קליטה.';
+  }
+  return 'קריאת הטופס נכשלה: ' + text.slice(0, 200);
 }
