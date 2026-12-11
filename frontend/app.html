@@ -513,6 +513,8 @@
     /* הערכה מסכמת: רק בחירת הצוות/התחנה ומסך ההערכה המסכמת */
     body.summary-mode #station-view > :not(#station-header-section):not(#summary-section) { display: none !important; }
     body.summary-mode #station-header-section > :not(.station-header) { display: none !important; }
+    body.interview-mode #station-view > :not(#station-header-section):not(#interview-section) { display: none !important; }
+    body.interview-mode #station-header-section > :not(.station-header) { display: none !important; }
     body.outdoor-mode .eval-sheet { background: #eef1f7; }
     body.outdoor-mode .eval-sheet-foot { background: #fff; border-top-color: #cbd5e1; }
     body.outdoor-mode .eval-sheet-next { background: #e0e7ff; color: #1e1b4b; border-color: #000080; }
@@ -1015,6 +1017,8 @@
 
   <!-- ══════════ הערכה מסכמת (נבחרת ב"תחנה" כ-📋 הערכה מסכמת) ══════════ -->
   <div id="summary-section" class="section app-section section--evaluation" hidden></div>
+  <!-- ══════════ ראיונות (נבחרים ב"תחנה" כ-🎤 ראיונות; מעריכים בלבד) ══════════ -->
+  <div id="interview-section" class="section app-section section--evaluation" hidden></div>
 
   <div id="sticky-status" class="sticky-status" aria-label="סטטוס תחנה קבוע">
     <span id="sticky-station" class="station">—</span>
@@ -2636,7 +2640,9 @@
     if (hiddenCount) sel.appendChild(new Option(`עוד ${hiddenCount} תחנות שאינן בלו״ז…`, STATION_PICKER_MORE));
     if (canSummarize()) sel.insertBefore(new Option('📋 הערכה מסכמת', SUMMARY_PICKER_VALUE), sel.firstChild);
     else if (summaryMode) exitSummaryMode();
-    sel.value = summaryMode ? SUMMARY_PICKER_VALUE : (selectedStation || '');
+    if (canInterview()) sel.insertBefore(new Option('🎤 ראיונות', INTERVIEW_PICKER_VALUE), sel.firstChild);
+    else if (interviewMode) exitInterviewMode();
+    sel.value = summaryMode ? SUMMARY_PICKER_VALUE : interviewMode ? INTERVIEW_PICKER_VALUE : (selectedStation || '');
   }
 
   // אותה אזהרה כמו בבחירה ידנית, גם כשהתחנה הגיעה מקישור ישיר או מהבחירה הקודמת.
@@ -2714,10 +2720,49 @@
     summaryUi?.hide();
   }
 
+  // ═════════ ראיונות ═════════
+  // מעריך מראיין משתתף מכל צוות באירוע. המסך (interview-ui.js) נטען רק כשבוחרים
+  // בו, וקריאת הטופס ב-Gemini רק כשסורקים — שאר האפליקציה לא מושפעת.
+  const INTERVIEW_PICKER_VALUE = '__interviews__';
+  let interviewMode = false;
+  let interviewUi = null;
+  function canInterview() {
+    return isEvaluator() && activeFormationEvent?.status === 'active';
+  }
+  async function enterInterviewMode() {
+    if (!canInterview()) return;
+    if (stationNoteSelectedPid) window.closeStationEvaluation();
+    if (summaryMode) exitSummaryMode();
+    interviewMode = true;
+    document.body.classList.add('interview-mode');
+    try {
+      if (!interviewUi) {
+        const [{ mountInterviews }, { createInterviewRepository }] = await Promise.all([
+          import('./js/interview-ui.js'), import('./js/interview-repository.js')
+        ]);
+        interviewUi = mountInterviews(document.getElementById('interview-section'), {
+          repository: createInterviewRepository(db, currentUser),
+          getEventId: () => activeFormationEvent?.id || '', showToast
+        });
+      }
+      if (interviewMode) interviewUi.show();
+    } catch (error) {
+      showToast('טעינת מסך הראיונות נכשלה: ' + errorText(error), 'error');
+    }
+    window.scrollTo({ top: 0 });
+  }
+  function exitInterviewMode() {
+    interviewMode = false;
+    document.body.classList.remove('interview-mode');
+    interviewUi?.hide();
+  }
+
   window.onStationChange = async (v) => {
-    if (v === SUMMARY_PICKER_VALUE) { enterSummaryMode(); return; }
-    if (summaryMode) {
-      exitSummaryMode();
+    if (v === INTERVIEW_PICKER_VALUE) { await enterInterviewMode(); return; }
+    if (v === SUMMARY_PICKER_VALUE) { if (interviewMode) exitInterviewMode(); enterSummaryMode(); return; }
+    if (summaryMode || interviewMode) {
+      if (summaryMode) exitSummaryMode();
+      if (interviewMode) exitInterviewMode();
       if (v === selectedStation) { renderStationPicker(); await loadCurrentSession(); return; }
     }
     if (v === STATION_PICKER_MORE) {
@@ -5090,7 +5135,23 @@
 
     try {
       const races = await gatherAllRacesForEvent();
-      if (races.length === 0) { showToast('אין סבבים באירוע הפעיל', 'error'); return; }
+      if (races.length === 0) {
+        // בלי סבבים אין שורות תחנה, אבל ראיונות והערכה מסכמת כבר יכולים להיות
+        if (btn) btn.innerHTML = '⏳ בונה קבצים…';
+        const notes = [];
+        let link = null;
+        try {
+          const result = await writeSummarySheet([]);
+          notes.push(`"סדין כולל" ${result.created ? 'נוצר' : 'עודכן'}`);
+          link = { url: result.url, label: 'פתח את "סדין כולל"' };
+        } catch (e) { notes.push(`"סדין כולל" לא עודכן: ${errorText(e)}`); }
+        try {
+          const interviews = await writeInterviewsSheet();
+          if (interviews) notes.push(`"ראיונות" ${interviews.created ? 'נוצר' : 'עודכן'} (${interviews.count})`);
+        } catch (e) { notes.push(`"ראיונות" לא עודכן: ${errorText(e)}`); }
+        reportSyncAllResult(`אין עדיין סבבים באירוע · ${notes.join(' · ')}`, 'info', link);
+        return;
+      }
 
       const teams = [...new Set(races.map(race => race.team).filter(Boolean))];
       const { stationRows, noteRows } = await buildSyncPayload(races, teams);
@@ -5128,6 +5189,12 @@
         summaryLink = { url: result.url, label: 'פתח את "סדין כולל"' };
       } catch (e) {
         summaryNote = ` · "סדין כולל" לא עודכן: ${errorText(e)}`;
+      }
+      try {
+        const interviews = await writeInterviewsSheet();
+        if (interviews) summaryNote += ` · "ראיונות" ${interviews.created ? 'נוצר' : 'עודכן'} (${interviews.count})`;
+      } catch (e) {
+        summaryNote += ` · "ראיונות" לא עודכן: ${errorText(e)}`;
       }
 
       if (problems.length === 0 && ok === allRows.length) {
@@ -5201,6 +5268,30 @@
       sheet: { header1: sheet.header1, header2: sheet.header2, rows: sheet.rows, merges: sheet.merges }
     });
     return { url: data.url, created: Boolean(data.created), stats: sheet.stats, warnings: data.warnings || [] };
+  }
+
+  // קובץ "ראיונות": שורה לכל ראיון, עם הצוות לפי רשימות הצוותים (המנהל קורא
+  // את כולם). בלי ראיונות — לא נוצר קובץ. המודולים נטענים רק כאן.
+  async function writeInterviewsSheet() {
+    if (!isAdmin() || !activeFormationEvent) return null;
+    const eventId = activeFormationEvent.id;
+    const [{ createInterviewRepository }, { buildInterviewsSheet }] = await Promise.all([
+      import('./js/interview-repository.js'), import('./js/interview-model.js')
+    ]);
+    const interviews = await createInterviewRepository(db, currentUser).listAll(eventId);
+    if (!interviews.length) return null;
+    if (!(await sheetsFeatures()).includes('interviews_sheet_v1')) {
+      throw new Error('ה-Apps Script לא מעודכן — צריך לפרוס את הגרסה עם קובץ הראיונות');
+    }
+    const teamsSnapshot = await getDocs(collection(db, 'events', eventId, 'teams'));
+    const teamOf = new Map();
+    teamsSnapshot.docs.filter(item => item.data().active !== false).forEach(item =>
+      (item.data().participantIds || []).forEach(pid => teamOf.set(String(pid), item.id)));
+    const sheet = buildInterviewsSheet(interviews, teamOf);
+    const data = await postToSheets({
+      type: 'write_summary_sheet', sheetKind: 'interviews', eventId, eventName: activeFormationEvent.name || '', sheet
+    });
+    return { url: data.url, created: Boolean(data.created), count: sheet.rows.length };
   }
 
   // ═════════ General notes ═════════
