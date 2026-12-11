@@ -2726,8 +2726,9 @@
   const INTERVIEW_PICKER_VALUE = '__interviews__';
   let interviewMode = false;
   let interviewUi = null;
+  // מעריכים ומנהל מראיינים (המנהל — גם כדי לבדוק את התחנה)
   function canInterview() {
-    return isEvaluator() && activeFormationEvent?.status === 'active';
+    return (isEvaluator() || isAdmin()) && activeFormationEvent?.status === 'active';
   }
   async function enterInterviewMode() {
     if (!canInterview()) return;
