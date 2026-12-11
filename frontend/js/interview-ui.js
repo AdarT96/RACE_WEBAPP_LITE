@@ -244,7 +244,11 @@ export function mountInterviews(container, { repository, getEventId, showToast, 
       for (const file of list) images.push(await compressImageForReading(file));
       const kb = Math.round(images.reduce((sum, image) => sum + image.bytes, 0) / 1024);
       status.textContent = `⏳ קורא את הטופס (${kb}KB)…`;
-      const result = await readInterviewForm(images);
+      const result = await readInterviewForm(images, undefined, {
+        onAttempt: (model, index) => {
+          if (index > 0) status.textContent = `⏳ המודל הקודם הגיע למכסה — קורא עם מודל גיבוי (${model})…`;
+        }
+      });
       if (!current || current.participantId !== pid) return;
       current.fields = mergeExtracted(readFields(), result.fields);
       if (current.score == null && result.score != null) current.score = result.score;
@@ -254,7 +258,8 @@ export function mountInterviews(container, { repository, getEventId, showToast, 
       const numberNote = result.participantNumber && result.participantNumber !== pid
         ? ` ⚠ בטופס כתוב מספר ${result.participantNumber}, והראיון פתוח למספר ${pid} — ודא שזה הטופס הנכון.` : '';
       body.querySelector('.interview-scan-status').textContent =
-        `✓ מולאו ${filled} שדות מהטופס. בדוק ותקן לפני השמירה.${numberNote}`;
+        `✓ מולאו ${filled} שדות מהטופס. בדוק ותקן לפני השמירה.${numberNote}` +
+        (result.fallback ? ` (נקרא במודל גיבוי ${result.model} — בדוק בעיון)` : '');
     } catch (error) {
       const target = body.querySelector('.interview-scan-status');
       if (target) target.textContent = '⚠ ' + (error?.message || error);
