@@ -2397,6 +2397,16 @@ test('interviews: any evaluator interviews any participant; sees only own; comma
   await assertFails(deleteDoc(ref(userDb('evaluator1'), 'evaluator1_200')));
 });
 
+test('interviews: the admin can interview too, and is counted like an evaluator', async () => {
+  const admin = createInterviewRepository(userDb('admin1'), { uid: 'admin1', name: 'מנהל' });
+  await admin.save('event-1', { participantId: '100', fields: { impression: 'בדיקה' }, score: 5 }, { created: true });
+  const counts = (await getDocs(collection(userDb('formation1'), 'events', 'event-1', 'interviewCounts'))).docs.map(item => item.id);
+  assert.deepEqual(counts, ['admin1']);
+  // the commander still cannot interview
+  const commander = createInterviewRepository(userDb('formation1'), { uid: 'formation1', name: 'מפקד' });
+  await assert.rejects(commander.save('event-1', { participantId: '100', fields: {}, score: 3 }, { created: true }));
+});
+
 // ---- הערכה מסכמת (events/{eventId}/summaryEvaluations) ----
 test('summary evaluation: evaluator and team operator each keep their own; only admin reads all', async () => {
   const summaryRef = (db, id) => doc(db, 'events', 'event-1', 'summaryEvaluations', id);

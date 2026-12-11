@@ -1070,7 +1070,7 @@ service cloud.firestore {
         allow delete: if purgeableEvent(eventId);
       }
 
-      // Interview station: an evaluator interviews any participant of the event
+      // Interview station: an evaluator (or the admin) interviews any participant of the event
       // (not only their own team). One document per interviewer and participant,
       // {uid}_{participantId}. The interviewer reads and writes only their own and
       // sees no participant data; the admin reads all (and the "ראיונות" sheet,
@@ -1102,10 +1102,10 @@ service cloud.firestore {
 
         allow get: if isAdmin() || ownInterviewId();
         allow list: if isAdmin() || (signedIn() && resource.data.interviewerUid == request.auth.uid);
-        allow create: if isActiveEvent(eventId) && isApprovedRole('evaluator') && ownInterviewId() &&
+        allow create: if isActiveEvent(eventId) && (isApprovedRole('evaluator') || isAdmin()) && ownInterviewId() &&
           validInterview() && request.resource.data.createdAt == request.time &&
           existsAfter(countsPath()) && request.resource.data.participantId in getAfter(countsPath()).data.participantIds;
-        allow update: if isActiveEvent(eventId) && isApprovedRole('evaluator') && ownInterviewId() &&
+        allow update: if isActiveEvent(eventId) && (isApprovedRole('evaluator') || isAdmin()) && ownInterviewId() &&
           validInterview() && request.resource.data.createdAt == resource.data.createdAt;
         allow delete: if purgeableEvent(eventId) || isAdmin() ||
           (isActiveEvent(eventId) && ownInterviewId() &&
@@ -1115,7 +1115,7 @@ service cloud.firestore {
       // How many interviews each evaluator entered: the participant numbers only.
       match /interviewCounts/{interviewerUid} {
         allow read: if isAdmin() || isFormationCommander() || (signedIn() && request.auth.uid == interviewerUid);
-        allow create, update: if isActiveEvent(eventId) && isApprovedRole('evaluator') &&
+        allow create, update: if isActiveEvent(eventId) && (isApprovedRole('evaluator') || isAdmin()) &&
           signedIn() && request.auth.uid == interviewerUid &&
           request.resource.data.keys().hasAll(['interviewerName', 'participantIds', 'updatedAt']) &&
           request.resource.data.keys().hasOnly(['interviewerName', 'participantIds', 'updatedAt']) &&
