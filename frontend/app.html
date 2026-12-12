@@ -2743,7 +2743,7 @@
         ]);
         interviewUi = mountInterviews(document.getElementById('interview-section'), {
           repository: createInterviewRepository(db, currentUser),
-          getEventId: () => activeFormationEvent?.id || '', showToast
+          getEventId: () => activeFormationEvent?.id || '', showToast, isAdmin
         });
       }
       if (interviewMode) interviewUi.show();

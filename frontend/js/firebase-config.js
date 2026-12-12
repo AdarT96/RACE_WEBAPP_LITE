@@ -35,7 +35,8 @@ const APP_CONFIG = {
   // מפתח האתר (ציבורי) שנרשם ב-App Check; appCheckProvider: "enterprise" (Fraud
   // Defense / reCAPTCHA Enterprise) או "v3" (reCAPTCHA Classic).
   interviewAi: {
-    backend: "googleai", model: "gemini-4-hydrogen", location: "global",
+    // models: סדר הניסיון — כשמודל מגיע למכסה עוברים לבא (בחינם: 20, 20 ו-500 ביום)
+    backend: "googleai", models: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"], location: "global",
     appCheckProvider: "enterprise", appCheckSiteKey: "6LfB-UQuAAAAALTgr2FA-sVwx1-xOWceKsF2331X"
   },
 

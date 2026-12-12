@@ -15,9 +15,16 @@ const MAX_IMAGES = 4;
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const timeLabel = ms => (ms ? new Date(ms).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : '');
+const dateTimeLabel = ms => (ms ? new Date(ms).toLocaleString('he-IL',
+  { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
-export function mountInterviews(container, { repository, getEventId, showToast }) {
+export function mountInterviews(container, { repository, getEventId, showToast, isAdmin = () => false }) {
   let mine = [];
+  let all = [];                // מנהל: כל הראיונות באירוע
+  let teamOf = new Map();
+  let unsubscribeAll = null;
+  let allEvent = '';
+  const expanded = new Set();
   let unsubscribe = null;
   let subscribedEvent = '';
   let current = null;          // { participantId, created, fields, score, dirty }
@@ -39,6 +46,16 @@ export function mountInterviews(container, { repository, getEventId, showToast }
     <div class="alert alert-danger interview-number-error" role="alert" hidden></div>
     <div class="interview-list-title" style="font-size:12px; color:var(--text-muted); margin:12px 0 6px"></div>
     <div class="note-picker-grid interview-list" style="--participant-columns:4"></div>
+    <div class="interview-admin" hidden style="margin-top:20px; border-top:1px solid var(--border); padding-top:14px">
+      <div class="section-title-group" style="margin-bottom:6px">
+        <span class="section-kicker">מנהל בלבד</span>
+        <h2 style="font-size:17px">כל הראיונות באירוע</h2>
+      </div>
+      <input class="form-input interview-admin-search" inputmode="numeric" maxlength="9" dir="ltr"
+        placeholder="חיפוש לפי מספר משתתף" style="width:100%; margin-bottom:8px; text-align:center">
+      <div class="interview-admin-count" style="font-size:12px; color:var(--text-muted); margin-bottom:8px"></div>
+      <div class="interview-admin-list"></div>
+    </div>
     <div class="eval-sheet-backdrop interview-backdrop" hidden></div>
     <div class="eval-sheet interview-sheet" role="dialog" aria-modal="true" style="display:none">
       <div class="eval-sheet-head">
@@ -61,6 +78,58 @@ export function mountInterviews(container, { repository, getEventId, showToast }
       .slice().sort((a, b) => Number(a.participantId) - Number(b.participantId))
       .map(item => `<button type="button" class="note-picker-btn has-data" data-pid="${esc(item.participantId)}"
         title="עודכן ${esc(timeLabel(item.updatedAtMs))}">${esc(item.participantId)}</button>`).join('');
+  }
+
+  // ── מנהל: כל הראיונות, מקובצים לפי משתתף, חיפוש לפי מספר ──
+  function renderAdmin() {
+    if (!isAdmin()) return;
+    const query = normalizeParticipantNumber($('.interview-admin-search').value) ||
+      String($('.interview-admin-search').value || '').replace(/\D+/g, '');
+    const byParticipant = new Map();
+    for (const item of all) {
+      if (!item.participantId) continue;
+      if (!byParticipant.has(item.participantId)) byParticipant.set(item.participantId, []);
+      byParticipant.get(item.participantId).push(item);
+    }
+    const ids = [...byParticipant.keys()].sort((a, b) => Number(a) - Number(b))
+      .filter(pid => !query || pid.startsWith(query));
+    const interviewers = new Set(all.map(item => item.interviewerUid)).size;
+    $('.interview-admin-count').textContent = all.length
+      ? `${all.length} ראיונות · ${byParticipant.size} משתתפים · ${interviewers} מראיינים${query ? ` · מוצגים ${ids.length}` : ''}`
+      : 'עוד לא הוזנו ראיונות באירוע.';
+    $('.interview-admin-list').innerHTML = ids.map(pid => {
+      const items = byParticipant.get(pid).slice().sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      const team = teamOf.get(pid);
+      const open = expanded.has(pid);
+      const details = open ? items.map(item => {
+        const lines = INTERVIEW_FIELDS.filter(field => item.fields[field.key]?.trim()).map(field =>
+          `<div style="margin-top:6px"><div style="font-size:11px; color:var(--text-muted)">${esc(field.label)}</div>
+            <div style="white-space:pre-wrap">${esc(item.fields[field.key])}</div></div>`).join('');
+        return `<div class="gn-note-row" style="display:block">
+          <div style="display:flex; justify-content:space-between; gap:8px">
+            <strong>${esc(item.interviewerName || 'ללא שם')}</strong>
+            <span style="font-size:12px; color:var(--text-muted)">${item.score != null ? `ציון ${item.score} · ` : ''}${esc(dateTimeLabel(item.updatedAtMs))}</span>
+          </div>${lines || '<div style="margin-top:6px; color:var(--text-muted)">אין טקסט</div>'}</div>`;
+      }).join('') : '';
+      return `<div style="margin-bottom:8px">
+        <button type="button" class="btn btn-ghost" data-admin-pid="${esc(pid)}" aria-expanded="${open}"
+          style="width:100%; display:flex; justify-content:space-between; min-height:46px">
+          <span><strong style="font-family:monospace; direction:ltr">${esc(pid)}</strong>
+            <span style="color:var(--text-muted)"> · ${team ? `צוות ${Number(team)}` : 'לא נמצא באירוע'}</span></span>
+          <span>${items.length} ${items.length === 1 ? 'ראיון' : 'ראיונות'} ${open ? '▴' : '▾'}</span>
+        </button>${details ? `<div style="margin-top:6px">${details}</div>` : ''}</div>`;
+    }).join('');
+  }
+
+  function subscribeAdmin() {
+    const eventId = getEventId();
+    if (!isAdmin() || !eventId || eventId === allEvent) return;
+    unsubscribeAll?.();
+    allEvent = eventId;
+    all = [];
+    repository.teamOfMap(eventId).then(map => { teamOf = map; renderAdmin(); }).catch(() => {});
+    unsubscribeAll = repository.subscribeAll(eventId, value => { all = value; renderAdmin(); },
+      error => showToast('טעינת כל הראיונות נכשלה: ' + (error?.message || error), 'error'));
   }
 
   function setState(text) { $('.interview-state').textContent = text; }
@@ -175,7 +244,11 @@ export function mountInterviews(container, { repository, getEventId, showToast }
       for (const file of list) images.push(await compressImageForReading(file));
       const kb = Math.round(images.reduce((sum, image) => sum + image.bytes, 0) / 1024);
       status.textContent = `⏳ קורא את הטופס (${kb}KB)…`;
-      const result = await readInterviewForm(images);
+      const result = await readInterviewForm(images, undefined, {
+        onAttempt: (model, index) => {
+          if (index > 0) status.textContent = `⏳ המודל הקודם הגיע למכסה — קורא עם מודל גיבוי (${model})…`;
+        }
+      });
       if (!current || current.participantId !== pid) return;
       current.fields = mergeExtracted(readFields(), result.fields);
       if (current.score == null && result.score != null) current.score = result.score;
@@ -185,7 +258,8 @@ export function mountInterviews(container, { repository, getEventId, showToast }
       const numberNote = result.participantNumber && result.participantNumber !== pid
         ? ` ⚠ בטופס כתוב מספר ${result.participantNumber}, והראיון פתוח למספר ${pid} — ודא שזה הטופס הנכון.` : '';
       body.querySelector('.interview-scan-status').textContent =
-        `✓ מולאו ${filled} שדות מהטופס. בדוק ותקן לפני השמירה.${numberNote}`;
+        `✓ מולאו ${filled} שדות מהטופס. בדוק ותקן לפני השמירה.${numberNote}` +
+        (result.fallback ? ` (נקרא במודל גיבוי ${result.model} — בדוק בעיון)` : '');
     } catch (error) {
       const target = body.querySelector('.interview-scan-status');
       if (target) target.textContent = '⚠ ' + (error?.message || error);
@@ -251,8 +325,23 @@ export function mountInterviews(container, { repository, getEventId, showToast }
       error => showToast('טעינת הראיונות נכשלה: ' + (error?.message || error), 'error'));
   }
 
+  $('.interview-admin-search').addEventListener('input', renderAdmin);
+  $('.interview-admin-list').addEventListener('click', event => {
+    const button = event.target.closest('[data-admin-pid]');
+    if (!button) return;
+    const pid = button.dataset.adminPid;
+    if (expanded.has(pid)) expanded.delete(pid); else expanded.add(pid);
+    renderAdmin();
+  });
+
   return {
-    show() { container.hidden = false; subscribe(); renderList(); },
+    show() {
+      container.hidden = false;
+      subscribe();
+      renderList();
+      $('.interview-admin').hidden = !isAdmin();
+      if (isAdmin()) { subscribeAdmin(); renderAdmin(); }
+    },
     hide() { if (current) close({ force: false }); if (!current) container.hidden = true; }
   };
 }

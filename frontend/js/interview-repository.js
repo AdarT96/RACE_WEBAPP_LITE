@@ -76,6 +76,22 @@ export function createInterviewRepository(db, user) {
       }, onError);
     },
 
+    // מנהל: כל הראיונות של האירוע, בזמן אמת (מסך "כל הראיונות")
+    subscribeAll(eventId, onValue, onError) {
+      return onSnapshot(collection(db, 'events', String(eventId), 'interviews'), snapshot => {
+        onValue(snapshot.docs.map(item => normalizeInterview(item.data())));
+      }, onError);
+    },
+
+    // מנהל: צוות לכל מספר משתתף, מרשימות הצוותים
+    async teamOfMap(eventId) {
+      const snapshot = await getDocs(collection(db, 'events', String(eventId), 'teams'));
+      const teamOf = new Map();
+      snapshot.docs.filter(item => item.data().active !== false).forEach(item =>
+        (item.data().participantIds || []).forEach(pid => teamOf.set(String(pid), item.id)));
+      return teamOf;
+    },
+
     // מנהל: כל הראיונות של האירוע (לקובץ "ראיונות")
     async listAll(eventId) {
       const snapshot = await getDocs(collection(db, 'events', String(eventId), 'interviews'));
