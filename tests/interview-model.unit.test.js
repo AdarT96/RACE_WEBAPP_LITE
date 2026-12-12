@@ -61,8 +61,8 @@ test('interviews sheet: team from the rosters, numbers not in the event are mark
   sheet.rows.forEach(row => assert.equal(row.length, sheet.header1.length));
 });
 
-test('image compression keeps a long side of 2000 px (readable handwriting) and never upsizes', () => {
-  assert.deepEqual(scaledSize(4000, 3000), { width: 2000, height: 1500 });
+test('image compression keeps a long side of 2600 px (readable handwriting) and never upsizes', () => {
+  assert.deepEqual(scaledSize(4000, 3000), { width: 2600, height: 1950 });
   assert.deepEqual(scaledSize(3000, 4000, 1600), { width: 1200, height: 1600 });
   assert.deepEqual(scaledSize(1200, 900), { width: 1200, height: 900 });
 });
@@ -77,4 +77,12 @@ test('free text catches everything on the form that fits no other field', async 
   assert.equal(result.fields.freeText, 'תחביבים: ריצה\nמשפט אישי: לא מוותרת');
   // a field list without free text gets no catch-all instruction
   assert.doesNotMatch(extractionPrompt(INTERVIEW_FIELDS.slice(0, 2)), /אל תשאיר טקסט/);
+});
+
+test('handwriting system instruction covers Hebrew direction, look-alike letters, deletions and [?]', async () => {
+  const { HANDWRITING_INSTRUCTION } = await import('../frontend/js/interview-model.js');
+  assert.match(HANDWRITING_INSTRUCTION, /מימין לשמאל/);
+  assert.match(HANDWRITING_INSTRUCTION, /ד\/ר/);
+  assert.match(HANDWRITING_INSTRUCTION, /נמחק/);
+  assert.match(HANDWRITING_INSTRUCTION, /\[\?\]/);
 });

@@ -17,7 +17,7 @@
 //   location: אזור ל-agentplatform (ברירת מחדל global)
 //   appCheckProvider / appCheckSiteKey: App Check (Fraud Defense או reCAPTCHA v3)
 
-import { INTERVIEW_FIELDS, extractionPrompt, parseExtraction } from './interview-model.js';
+import { HANDWRITING_INSTRUCTION, INTERVIEW_FIELDS, extractionPrompt, parseExtraction } from './interview-model.js';
 
 const SDK = 'https://www.gstatic.com/firebasejs/13.3.0';
 export const DEFAULT_INTERVIEW_MODELS = Object.freeze(['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
@@ -116,8 +116,11 @@ async function generativeModel(name, fields) {
   properties.participantNumber = Schema.string();
   const model = getGenerativeModel(instance, {
     model: name,
+    systemInstruction: HANDWRITING_INSTRUCTION,
+    // בלי temperature: ב-Gemini 3 ומעלה Google ממליצה להשאיר את ברירת המחדל
+    // (1.0) — ערך נמוך עלול לגרום ללולאות ולירידה באיכות. התשובה ממילא
+    // מוגבלת לסכמת JSON, וההנחיה דורשת העתקה מדויקת.
     generationConfig: {
-      temperature: 0,
       responseMimeType: 'application/json',
       responseSchema: Schema.object({ properties })
     }
@@ -136,7 +139,7 @@ export async function readInterviewForm(images, fields = INTERVIEW_FIELDS, { onA
     for (let index = 0; index < models.length; index++) {
       onAttempt?.(models[index], index);
       try {
-        const text = await window.__interviewAiOverride(images, extractionPrompt(fields), models[index]);
+        const text = await window.__interviewAiOverride(images, extractionPrompt(fields), models[index], HANDWRITING_INSTRUCTION);
         return { ...parseExtraction(text, fields), model: models[index], fallback: models[index] !== settings().models[0] };
       } catch (error) {
         if (!isQuotaError(error)) throw new Error(aiErrorMessage(error));
