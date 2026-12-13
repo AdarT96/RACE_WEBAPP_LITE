@@ -1071,6 +1071,8 @@
                         placeholder="הערת מנהל פנימית…">${escHtml(report.adminNote || '')}</textarea>
               <button class="btn btn-success issue-save-button" onclick="saveIssueReport(this.closest('[data-issue-id]'))"
                       style="padding:8px 14px">שמור טיפול</button>
+              ${status === 'resolved' ? `<button class="btn btn-danger issue-delete-button" type="button"
+                      onclick="deleteIssueReport(this.closest('[data-issue-id]'))" style="padding:8px 14px">🗑️ מחק</button>` : ''}
             </div>
           </article>`;
   }
@@ -1096,6 +1098,23 @@
     } catch (error) {
       showToast('שגיאה בשמירת הטיפול: ' + error.message, 'error');
       button.disabled = false;
+    }
+  };
+
+  // מחיקת דיווח — רק אחרי שסומן "טופל" ונשמר (הכפתור מוצג רק אז). מחיקה סופית.
+  window.deleteIssueReport = async card => {
+    const reportId = card?.dataset?.issueId;
+    if (!reportId || card.dataset.status !== 'resolved') return;
+    if (!confirm('למחוק את הדיווח לצמיתות? לא ניתן לשחזר.')) return;
+    const button = card.querySelector('.issue-delete-button');
+    if (button) button.disabled = true;
+    try {
+      await deleteDoc(doc(db, 'issue_reports', reportId));
+      showToast('הדיווח נמחק.', 'info');
+      await loadIssueReports();
+    } catch (error) {
+      showToast('שגיאה במחיקת הדיווח: ' + error.message, 'error');
+      if (button) button.disabled = false;
     }
   };
 
