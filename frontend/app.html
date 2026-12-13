@@ -1499,7 +1499,8 @@
   } from "./js/formation-operations-model.js";
   import { createFormationOperationsRepository } from "./js/formation-operations-repository.js";
   import {
-    STATION_PICKER_MORE, evaluationTargetFromSearch, resolveInitialStation, stationOutsideSchedule, stationPickerOptions
+    STATION_PICKER_MORE, evaluationTargetFromSearch, resolveInitialStation, stationFromPickerValue, stationOutsideSchedule,
+    stationPickerOptions, stationPickerValue
   } from "./js/app-navigation-model.js";
   import { initCollapsibleCards } from "./js/collapsible-cards.js";
   import {
@@ -1553,6 +1554,7 @@
   let stationChosenByUser = false;
   let teamScheduleProjection = null;   // הלו״ז של הצוות, להתראה על תחנה שאינה בו
   let stationsWithTeamRounds = [];     // תחנות שיש בהן סבבים לצוות — נשארות ברשימה גם מחוץ ללו״ז
+  let selectedStationPickerValue = '';  // המועד שנבחר ברשימה לתחנה שחוזרת ("04~2")
   let stationPickerShowAll = false;    // "עוד תחנות…" — כל הקטלוג ברשימה
   let racesForContext = [];        // all rounds for selected team+station, oldest first
   let latestRace = null;           // newest round; lifecycle actions always target this
@@ -2636,13 +2638,14 @@
       selected: selectedStation,
       showAll: stationPickerShowAll
     });
-    sel.replaceChildren(...options.map(option => new Option(option.label, option.id)));
+    sel.replaceChildren(...options.map(option => new Option(option.label, option.value)));
     if (hiddenCount) sel.appendChild(new Option(`עוד ${hiddenCount} תחנות שאינן בלו״ז…`, STATION_PICKER_MORE));
     if (canSummarize()) sel.insertBefore(new Option('📋 הערכה מסכמת', SUMMARY_PICKER_VALUE), sel.firstChild);
     else if (summaryMode) exitSummaryMode();
     if (canInterview()) sel.insertBefore(new Option('🎤 ראיונות', INTERVIEW_PICKER_VALUE), sel.firstChild);
     else if (interviewMode) exitInterviewMode();
-    sel.value = summaryMode ? SUMMARY_PICKER_VALUE : interviewMode ? INTERVIEW_PICKER_VALUE : (selectedStation || '');
+    sel.value = summaryMode ? SUMMARY_PICKER_VALUE : interviewMode ? INTERVIEW_PICKER_VALUE
+      : stationPickerValue(options, selectedStation || '', { preferred: selectedStationPickerValue });
   }
 
   // אותה אזהרה כמו בבחירה ידנית, גם כשהתחנה הגיעה מקישור ישיר או מהבחירה הקודמת.
@@ -2758,7 +2761,10 @@
     interviewUi?.hide();
   }
 
-  window.onStationChange = async (v) => {
+  window.onStationChange = async (pickerValue) => {
+    // תחנה שחוזרת בלו״ז מופיעה ברשימה בכל מועד ("04~2"); זו אותה תחנה ואותם סבבים.
+    const v = stationFromPickerValue(pickerValue);
+    selectedStationPickerValue = pickerValue;
     if (v === INTERVIEW_PICKER_VALUE) { await enterInterviewMode(); return; }
     if (v === SUMMARY_PICKER_VALUE) { if (interviewMode) exitInterviewMode(); enterSummaryMode(); return; }
     if (summaryMode || interviewMode) {
@@ -2766,6 +2772,8 @@
       if (interviewMode) exitInterviewMode();
       if (v === selectedStation) { renderStationPicker(); await loadCurrentSession(); return; }
     }
+    // מעבר בין מועדים של אותה תחנה: אותם נתונים — רק הסימון ברשימה משתנה
+    if (v && v === selectedStation && v !== STATION_PICKER_MORE) return;
     if (v === STATION_PICKER_MORE) {
       // פותח את שאר הקטלוג לשינוי לא מתוכנן; הבחירה הנוכחית לא משתנה עד שבוחרים תחנה
       stationPickerShowAll = true;
