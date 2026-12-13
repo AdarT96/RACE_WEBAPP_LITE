@@ -5,7 +5,10 @@ import {
   nextScheduleEntry, recommendedStationFromProjection, scheduleEntryAt, scheduleIssues, scheduleOpeningEntry
 } from '../frontend/js/schedule-model.js';
 import { stationIntensityFor } from '../frontend/js/station-intensity.js';
-import { STATION_PICKER_MORE, evaluationTargetFromSearch, resolveInitialStation, stationOutsideSchedule, stationPickerOptions } from '../frontend/js/app-navigation-model.js';
+import {
+  STATION_PICKER_MORE, evaluationTargetFromSearch, resolveInitialStation, stationFromPickerValue, stationOutsideSchedule,
+  stationPickerOptions, stationPickerValue
+} from '../frontend/js/app-navigation-model.js';
 
 function masterSchedule() {
   return normalizeSchedule({
@@ -154,14 +157,28 @@ test('station picker lists only the team schedule, in schedule order, with times
   assert.equal(hiddenCount, 17);
 });
 
-test('a station scheduled twice is one option with both slots (same day: times; days apart: dates)', () => {
+test('a station scheduled twice is listed at each slot, in schedule order, marked by occurrence', () => {
   const sameDay = picker([rotation('a', '2026-12-08', 480, '04'), rotation('b', '2026-12-08', 810, '04'), rotation('c', '2026-12-08', 600, '06')]);
-  assert.deepEqual(sameDay.options.map(o => o.label), ['04 — ספרינטים · 08:00, 13:30', '06 — מגנן · 10:00']);
+  assert.deepEqual(sameDay.options.map(o => o.label), ['04 — ספרינטים · 08:00 · פעם 1', '06 — מגנן · 10:00', '04 — ספרינטים · 13:30 · פעם 2']);
+  assert.deepEqual(sameDay.options.map(o => o.value), ['04', '06', '04~2']);
+  assert.deepEqual(sameDay.options.map(o => o.id), ['04', '06', '04']);
   const twoDays = picker([rotation('a', '2026-12-09', 615, '04'), rotation('b', '2026-12-07', 480, '04'), rotation('c', '2026-12-08', 480, '06')]);
-  assert.deepEqual(twoDays.options.map(o => o.label), ['04 — ספרינטים · 7.12 08:00, 9.12 10:15', '06 — מגנן · 8.12 08:00']);
-  assert.equal(twoDays.options.filter(o => o.id === '04').length, 1);
-  const many = picker([1, 2, 3, 4, 5].map(n => rotation(`r${n}`, '2026-12-08', 420 + n * 60, '04')));
-  assert.equal(many.options[0].label, '04 — ספרינטים · 08:00, 09:00, 10:00 +2');
+  assert.deepEqual(twoDays.options.map(o => o.label), ['04 — ספרינטים · 7.12 08:00 · פעם 1', '06 — מגנן · 8.12 08:00', '04 — ספרינטים · 9.12 10:15 · פעם 2']);
+  assert.equal(twoDays.hiddenCount, 18);
+});
+
+test('picker values map back to the station, and the selected occurrence follows the clock or the user', () => {
+  assert.equal(stationFromPickerValue('04~2'), '04');
+  assert.equal(stationFromPickerValue('04'), '04');
+  assert.equal(stationFromPickerValue(STATION_PICKER_MORE), STATION_PICKER_MORE);
+  const { options } = picker([rotation('a', '2026-12-14', 920, '03'), rotation('b', '2026-12-15', 550, '03'), rotation('c', '2026-12-15', 600, '04')]);
+  const at = iso => new Date(iso);
+  assert.equal(stationPickerValue(options, '03', { now: at('2026-12-14T10:00:00+02:00') }), '03');      // לפני הראשון
+  assert.equal(stationPickerValue(options, '03', { now: at('2026-12-14T20:00:00+02:00') }), '03');      // אחרי הראשון
+  assert.equal(stationPickerValue(options, '03', { now: at('2026-12-15T09:15:00+02:00') }), '03~2');    // השני התחיל
+  assert.equal(stationPickerValue(options, '03', { preferred: '03~2', now: at('2026-12-14T10:00:00+02:00') }), '03~2');
+  assert.equal(stationPickerValue(options, '03', { preferred: '04', now: at('2026-12-14T10:00:00+02:00') }), '03');
+  assert.equal(stationPickerValue(options, '12'), '12');
 });
 
 test('stations outside the schedule stay listed when they hold rounds or are the selected station', () => {
