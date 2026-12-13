@@ -157,13 +157,13 @@ test('station picker lists only the team schedule, in schedule order, with times
   assert.equal(hiddenCount, 17);
 });
 
-test('a station scheduled twice is listed at each slot, in schedule order, marked by occurrence', () => {
+test('a station scheduled twice is listed at each slot, in schedule order, with the weekday on multi-day schedules', () => {
   const sameDay = picker([rotation('a', '2026-12-08', 480, '04'), rotation('b', '2026-12-08', 810, '04'), rotation('c', '2026-12-08', 600, '06')]);
-  assert.deepEqual(sameDay.options.map(o => o.label), ['04 — ספרינטים · 08:00 · פעם 1', '06 — מגנן · 10:00', '04 — ספרינטים · 13:30 · פעם 2']);
+  assert.deepEqual(sameDay.options.map(o => o.label), ['04 — ספרינטים · 08:00', '06 — מגנן · 10:00', '04 — ספרינטים · 13:30']);
   assert.deepEqual(sameDay.options.map(o => o.value), ['04', '06', '04~2']);
   assert.deepEqual(sameDay.options.map(o => o.id), ['04', '06', '04']);
   const twoDays = picker([rotation('a', '2026-12-09', 615, '04'), rotation('b', '2026-12-07', 480, '04'), rotation('c', '2026-12-08', 480, '06')]);
-  assert.deepEqual(twoDays.options.map(o => o.label), ['04 — ספרינטים · 7.12 08:00 · פעם 1', '06 — מגנן · 8.12 08:00', '04 — ספרינטים · 9.12 10:15 · פעם 2']);
+  assert.deepEqual(twoDays.options.map(o => o.label), ['04 — ספרינטים · יום שני 08:00', '06 — מגנן · יום שלישי 08:00', '04 — ספרינטים · יום רביעי 10:15']);
   assert.equal(twoDays.hiddenCount, 18);
 });
 
