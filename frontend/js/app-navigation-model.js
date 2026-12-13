@@ -28,16 +28,21 @@ export function stationFromPickerValue(value) {
   return String(value ?? '').split(OCCURRENCE_SEPARATOR)[0];
 }
 
+const WEEKDAYS = ['יום ראשון', 'יום שני', 'יום שלישי', 'יום רביעי', 'יום חמישי', 'יום שישי', 'שבת'];
+
+// בלו״ז של כמה ימים — שם היום לפני השעה ("יום שני 15:20"), כך שתחנה שחוזרת
+// בימים שונים מזוהה לפי היום שבו היא מתקיימת.
 function slotWhen(slot, multiDay) {
   const time = formatScheduleTime(slot.startMinute);
   if (!multiDay) return time;
-  const [, month, day] = String(slot.date).split('-').map(Number);
-  return day && month ? `${day}.${month} ${time}` : time;
+  const [year, month, day] = String(slot.date).split('-').map(Number);
+  if (!year || !month || !day) return time;
+  return `${WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]} ${time}`;
 }
 
 // רשימת התחנות במסך המעריך/המפק״צ, לפי הגיבוש בפועל ולא לפי כל הקטלוג (20 בבנות):
-// 1. תחנות הלו״ז של הצוות לפי סדר הלו״ז, עם השעה. תחנה שמופיעה כמה פעמים
-//    (בימים שונים או באותו יום) מופיעה ברשימה בכל מועד שלה, עם "פעם 2", כדי
+// 1. תחנות הלו״ז של הצוות לפי סדר הלו״ז, עם השעה (ובלו״ז של כמה ימים — שם היום).
+//    תחנה שמופיעה כמה פעמים (בימים שונים) מופיעה ברשימה בכל מועד שלה, כדי
 //    שאפשר יהיה לעבור אליה לפי הסדר בלי לפתוח את הלו״ז. זו אותה תחנה ואותם סבבים.
 // 2. תחנות מחוץ ללו״ז שכבר יש בהן סבבים לצוות, והתחנה הנבחרת (קישור ישיר) — מסומנות
 //    "לא בלו״ז", כדי שנתונים וסבב רץ לא ייעלמו מהרשימה.
@@ -67,7 +72,7 @@ export function stationPickerOptions({
     const when = slotWhen(slot, multiDay);
     return {
       id, value: occurrence === 1 ? id : `${id}${OCCURRENCE_SEPARATOR}${occurrence}`,
-      label: label(id, totals.get(id) > 1 ? `${when} · פעם ${occurrence}` : when),
+      label: label(id, when),
       scheduled: true, date: slot.date, startMinute: slot.startMinute
     };
   });
