@@ -52,7 +52,7 @@ onAuthStateChanged(auth, async user => {
     if (!profile || (!profile.approved && profile.role !== ROLES.ADMIN)) {
       await signOutAndClearCache(auth, db); location.href = 'index.html'; return;
     }
-    $('map-user').textContent = `${profile.name || ''} · ${roleLabel(profile.role)}`;
+    $('map-user').textContent = `${profile.name || ''} · ${roleLabel(profile)}`;
     wireBackLink(profile.role);
     if (profile.eventAccess === false) { showEmpty('המשתמש אינו משובץ בסגל האירוע הפעיל. פנה למנהל.'); return; }
 

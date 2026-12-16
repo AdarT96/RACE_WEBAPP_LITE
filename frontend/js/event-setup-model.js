@@ -73,12 +73,14 @@ export function normalizeEventDraft(value = {}) {
 
 export function normalizeEventStaff(value = {}) {
   const role = EVENT_STAFF_ROLES.includes(value.role) ? value.role : '';
+  const shadowing = role === ROLES.EVALUATOR && value?.shadowing === true;
   return {
     uid: boundedText(value.uid ?? value.id, 128),
     displayName: boundedText(value.displayName ?? value.name, 100),
     role,
     team: roleNeedsTeam(role) ? normalizeEventTeamId(value.team) : '',
-    active: value.active !== false
+    active: value.active !== false,
+    ...(shadowing ? { shadowing: true } : {})
   };
 }
 
@@ -174,9 +176,16 @@ export function eventSetupReadiness({
     .filter(member => member.active && member.uid);
   teamIds.forEach(team => {
     const operators = activeStaff.filter(member => member.team === team && member.role === ROLES.OPERATOR).length;
-    const evaluators = activeStaff.filter(member => member.team === team && member.role === ROLES.EVALUATOR).length;
+    const regularEvaluators = activeStaff.filter(member => member.team === team && member.role === ROLES.EVALUATOR && !member.shadowing).length;
+    const shadowingEvaluators = activeStaff.filter(member => member.team === team && member.role === ROLES.EVALUATOR && member.shadowing).length;
     if (operators < 1) warnings.push(`לצוות ${Number(team)} לא שובץ מפק״צ.`);
-    if (evaluators < 2) warnings.push(`לצוות ${Number(team)} שובצו ${evaluators} מעריכים; ההמלצה היא לפחות 2.`);
+    if (regularEvaluators < 2) {
+      const suffix = shadowingEvaluators ? ` (בנוסף ל־${shadowingEvaluators} בחפיפה)` : '';
+      warnings.push(`לצוות ${Number(team)} שובצו ${regularEvaluators} מעריכים${suffix}; ההמלצה היא לפחות 2.`);
+    }
+    if (regularEvaluators > 2) {
+      warnings.push(`לצוות ${Number(team)} שובצו ${regularEvaluators} מעריכים קבועים — אם המעריך השלישי בחפיפה, סמן עבורו "חפיפה".`);
+    }
   });
 
   const readyArtifactKeys = new Set((Array.isArray(artifacts) ? artifacts : [])

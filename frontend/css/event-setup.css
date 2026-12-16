@@ -42,6 +42,8 @@
 .staff-row[hidden], #staff-search-empty[hidden] { display:none !important; }
 .staff-row .form-select { min-width:0; width:100%; }
 .staff-identity { grid-column:1/-1; }
+.staff-shadowing { grid-column:1/-1; justify-self:start; display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; padding:4px 9px; border-radius:8px; border:1px solid var(--border); background:var(--card); }
+.staff-shadowing input { width:16px; height:16px; accent-color:var(--accent); }
 .staff-identity { display:flex; gap:10px; align-items:center; min-width:0; }
 .staff-identity input { width:18px; height:18px; accent-color:var(--accent); }
 .staff-identity span { min-width:0; overflow-wrap:anywhere; }
