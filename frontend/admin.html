@@ -661,8 +661,8 @@
     } catch(e) { showToast('שגיאה בטעינת משתמשים: ' + e.message, 'error'); }
   };
 
-  function roleLabel(role) {
-    return sharedRoleLabel(role);
+  function roleLabel(roleOrSubject, options) {
+    return sharedRoleLabel(roleOrSubject, options);
   }
 
   function renderPendingList(users) {
@@ -676,7 +676,7 @@
           <div class="user-name">${escHtml(u.name || 'לא ידוע')}</div>
           <div class="user-email">${escHtml(u.email)}</div>
           <div style="font-size:11px; margin-top:4px">
-            <span class="badge badge-muted">${roleLabel(u.role)}</span>
+            <span class="badge badge-muted">${roleLabel(u)}</span>
             ${roleNeedsTeam(u.role) ? `<span class="badge badge-info">צוות ${u.team || '—'}</span>` : ''}
             <span style="color:var(--text-dim); margin-right:6px; direction:ltr; display:inline-block">UID: ${u.uid.slice(0,8)}…</span>
           </div>
@@ -723,6 +723,10 @@
               <option value="adjutant" ${u.role==='adjutant' ? 'selected':''}>שלישות</option>
               <option value="admin"     ${u.role==='admin'     ? 'selected':''}>מנהל</option>
             </select>
+            ${u.role === 'evaluator' ? `<label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; font-weight:700; padding:4px 8px; border-radius:7px; border:1px solid var(--border); background:var(--surface); cursor:pointer" title="מעריך שלישי בחפיפה — ממלא הכל והנתונים מוצגים, אך אינם משמשים לחישוב">
+              <input type="checkbox" ${u.shadowing === true ? 'checked' : ''} onchange="changeShadowing('${u.uid}', this.checked)" style="accent-color:var(--accent)">
+              <span>חפיפה</span>
+            </label>` : ''}
             ${roleNeedsTeam(u.role) ? `<select class="role-sel" onchange="changeTeam('${u.uid}', this.value)" title="צוות">
               <option value="">—</option>
               ${teamOptions}
@@ -786,12 +790,24 @@
 
   window.changeRole = async (uid, newRole) => {
     try {
-      const patch = roleNeedsTeam(newRole) ? { role:newRole } : { role:newRole, team:null };
-      const result = await updateUserAssignment(uid, patch, { role: newRole });
+      const clearShadow = newRole === 'evaluator' ? {} : { shadowing: false };
+      const patch = roleNeedsTeam(newRole) ? { role:newRole, ...clearShadow } : { role:newRole, team:null, ...clearShadow };
+      const result = await updateUserAssignment(uid, patch, { role: newRole, ...clearShadow });
       showToast('תפקיד עודכן: ' + roleLabel(newRole) + result.note, result.type);
     }
     catch(e) { showToast('שגיאה: '+e.message,'error'); }
     loadUsers(); // גם בכשל — מחזיר את הבחירה במסך לערך השמור
+  };
+
+  window.changeShadowing = async (uid, shadowing) => {
+    try {
+      const next = Boolean(shadowing);
+      const result = await updateUserAssignment(uid, { shadowing: next }, { shadowing: next });
+      showToast('עודכן ל־' + roleLabel('evaluator', { shadowing: next }) + result.note, result.type);
+    } catch (e) {
+      showToast('שגיאה: ' + e.message, 'error');
+    }
+    loadUsers();
   };
 
   // ═══════════════════════════════════════════════════════════

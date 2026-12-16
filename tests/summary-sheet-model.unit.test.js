@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildSummarySheet, normalizeSummaryEntry, summaryEntryHasData, summaryFields, toggleSummaryScore
+  buildSummarySheet, formatEvaluatorDisplayName, normalizeSummaryEntry, summaryEntryHasData, summaryFields, toggleSummaryScore
 } from '../frontend/js/summary-sheet-model.js';
 
 const types = {
@@ -103,4 +103,38 @@ test('summary entry: scores 1-7 only, second tap clears, has-data', () => {
   assert.equal(summaryEntryHasData({}), false);
   assert.equal(summaryEntryHasData({ note: '  ' }), false);
   assert.equal(summaryEntryHasData({ note: 'טוב' }), true);
+});
+
+test('3rd shadowing evaluator is placed in מעריך 3 after regular evaluators and labeled "(חפיפה)" without duplicating suffix', () => {
+  assert.equal(formatEvaluatorDisplayName('אבי', true), 'אבי (חפיפה)');
+  assert.equal(formatEvaluatorDisplayName('אבי (חפיפה)', true), 'אבי (חפיפה)');
+  assert.equal(formatEvaluatorDisplayName('אבי', false), 'אבי');
+
+  // Even though "אבי" sorts alphabetically before "דנה" and "מיכל", shadowing places him in slot 3 ("מעריך 3")!
+  const staffWithShadow = [
+    ...staff,
+    { uid: 'e_shadow', role: 'evaluator', team: '01', displayName: 'אבי', shadowing: true, active: true }
+  ];
+  const sheet = build({
+    staff: staffWithShadow,
+    stationRows: [
+      { team: '01', station: '02', id: '101', evaluator_uid: 'e1', evaluator_name: 'דנה', scores: { 'אסרטיביות': 5, 'ניתוח מידע ושיקול דעת': 6 } },
+      { team: '01', station: '02', id: '101', evaluator_uid: 'e_shadow', evaluator_name: 'אבי (חפיפה)', scores: { 'אסרטיביות': 7, 'ניתוח מידע ושיקול דעת': 7 } }
+    ],
+    summaries: [
+      { team: '01', evaluatorUid: 'e2', evaluatorName: 'מיכל', role: 'evaluator', entries: { '101': { fit: 6 } } },
+      { team: '01', evaluatorUid: 'e_shadow', evaluatorName: 'אבי', role: 'evaluator', entries: { '101': { fit: 7 } } },
+      { team: '01', evaluatorUid: 'o1', evaluatorName: 'מאיה', role: 'operator', entries: { '101': { fit: 4 } } }
+    ]
+  });
+  const col = (title, offset) => sheet.merges.find(group => sheet.header1[group.column] === title).column + offset;
+  const row101 = sheet.rows[0];
+  assert.deepEqual(
+    row101.slice(col('דמקה', 0), col('דמקה', 9)),
+    ['דנה', 5, 6, 'מיכל', '', '', 'אבי (חפיפה)', 7, 7]
+  );
+  assert.deepEqual(
+    row101.slice(col('מסכם מעריכים', 0), col('מסכם מעריכים', 6)),
+    ['דנה', '', 'מיכל', 6, 'אבי (חפיפה)', 7]
+  );
 });

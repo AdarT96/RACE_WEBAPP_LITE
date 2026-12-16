@@ -45,3 +45,31 @@ test('a formation commander has no team to compare', () => {
   const commander = { role: 'formation_commander', team: null };
   assert.equal(staffAssignmentChange(commander, { role: 'formation_commander', team: '', active: true }), null);
 });
+
+test('shadowing evaluator changes propagate to event staffing and notify open sessions', () => {
+  assert.deepEqual(
+    staffPatchForUserChange(evaluatorStaff, { shadowing: true }),
+    { role: 'evaluator', team: '03', shadowing: true }
+  );
+  const shadowingStaff = { role: 'evaluator', team: '03', shadowing: true, active: true };
+  assert.deepEqual(
+    staffPatchForUserChange(shadowingStaff, { shadowing: false }),
+    { role: 'evaluator', team: '03', shadowing: false }
+  );
+  // Changing role away from evaluator clears shadowing on the staff record
+  assert.deepEqual(
+    staffPatchForUserChange(shadowingStaff, { role: 'operator' }),
+    { role: 'operator', team: '03', shadowing: false }
+  );
+
+  const regularUser = { role: 'evaluator', team: 3, shadowing: false };
+  const toShadow = staffAssignmentChange(regularUser, shadowingStaff);
+  assert.equal(toShadow?.kind, 'shadowing');
+  assert.match(toShadow?.message || '', /מעריך \(חפיפה\)/);
+
+  const shadowUser = { role: 'evaluator', team: 3, shadowing: true };
+  assert.equal(staffAssignmentChange(shadowUser, shadowingStaff), null);
+  const toRegular = staffAssignmentChange(shadowUser, evaluatorStaff);
+  assert.equal(toRegular?.kind, 'shadowing');
+  assert.match(toRegular?.message || '', /למעריך — לחץ לרענון/);
+});

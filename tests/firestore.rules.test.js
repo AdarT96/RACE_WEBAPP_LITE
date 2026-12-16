@@ -785,7 +785,7 @@ test('private general notes are isolated by author, including from the commander
   await assertSucceeds(getDoc(operatorRef));
 });
 
-test('the formation commander sees operations across teams but never private evaluations', async () => {
+test('the formation commander sees operations and active-event evaluations across teams, never legacy or write access', async () => {
   const commander = userDb('formation1');
   await assertSucceeds(getDoc(doc(commander, 'races', 'race_01_07_1')));
   await assertFails(getDoc(doc(commander, 'races', 'legacy-race')));
@@ -795,10 +795,12 @@ test('the formation commander sees operations across teams but never private eva
   await assertSucceeds(getDoc(doc(commander, 'events', 'event-1', 'teams', '02')));
   await assertSucceeds(getDoc(doc(commander, 'events', 'event-1', 'candidates', '02_200')));
   await assertSucceeds(getDocs(collection(commander, 'events', 'event-1', 'candidates')));
-  await assertFails(getDoc(doc(commander,
+  await assertSucceeds(getDoc(doc(commander,
     'races', 'race_01_07_1', 'evaluatorAssessments', 'evaluator1')));
-  await assertFails(getDoc(doc(commander,
+  await assertSucceeds(getDoc(doc(commander,
     'races', 'race_01_07_1', 'evaluatorArrivals', 'evaluator1')));
+  await assertFails(getDoc(doc(commander,
+    'races', 'legacy-race', 'evaluatorAssessments', 'evaluator1')));
   await assertFails(getDoc(doc(commander,
     'general_notes', '01_100', 'authors', 'operator1')));
   await assertFails(updateDoc(doc(commander, 'races', 'race_01_07_1'), {
@@ -1423,7 +1425,8 @@ test('notes under a formation stay isolated by author', async () => {
   await assertSucceeds(getDoc(own));
   await assertFails(getDoc(eventNoteRef(userDb('evaluator2'), 'event-1', '01_100', 'evaluator1')));
   await assertFails(getDoc(eventNoteRef(userDb('operator1'), 'event-1', '01_100', 'evaluator1')));
-  await assertFails(getDoc(eventNoteRef(userDb('formation1'), 'event-1', '01_100', 'evaluator1')));
+  await assertSucceeds(getDoc(eventNoteRef(userDb('formation1'), 'event-1', '01_100', 'evaluator1')));
+  await assertSucceeds(getDocs(collection(userDb('formation1'), 'events', 'event-1', 'generalNotes', '01_100', 'authors')));
 });
 
 // זו הסיבה לכל השינוי: מספר מועמד חוזר בין גיבושים, ובמבנה הישן שתי
@@ -2421,10 +2424,11 @@ test('summary evaluation: evaluator and team operator each keep their own; only 
   assert.equal(own.entries['101'].fit, 3);
   assert.equal(own.role, 'evaluator');
 
-  // privacy: another evaluator, the operator, the commander and another team never read it
+  // privacy: another evaluator, the operator and another team never read it; formation commander reads active event only
   await assertFails(getDoc(summaryRef(userDb('evaluator2'), '01_evaluator1')));
   await assertFails(getDoc(summaryRef(userDb('operator1'), '01_evaluator1')));
-  await assertFails(getDoc(summaryRef(userDb('formation1'), '01_evaluator1')));
+  await assertSucceeds(getDoc(summaryRef(userDb('formation1'), '01_evaluator1')));
+  await assertSucceeds(getDocs(collection(userDb('formation1'), 'events', 'event-1', 'summaryEvaluations')));
   await assertFails(getDocs(collection(userDb('evaluator1'), 'events', 'event-1', 'summaryEvaluations')));
   const all = await createSummaryEvaluationRepository(userDb('admin1'), { uid: 'admin1', role: 'admin' }).listAll('event-1');
   assert.deepEqual(all.map(item => item.id).sort(), ['01_evaluator1', '01_operator1']);
@@ -2461,11 +2465,12 @@ test('general station: an evaluator keeps one private evaluation per own-team st
   await assertSucceeds(getDocs(query(collection(own, 'events', 'event-1', 'stationEvaluations'),
     where('evaluatorUid', '==', 'evaluator1'), where('team', '==', '01'))));
 
-  // another evaluator, another team, the operator and the commander never see it
+  // another evaluator, another team and the operator never see it; formation commander reads active event only
   await assertFails(getDoc(stationEvaluationRef(userDb('evaluator2'), '01_08_evaluator1')));
   await assertFails(getDocs(collection(userDb('evaluator2'), 'events', 'event-1', 'stationEvaluations')));
   await assertFails(getDoc(stationEvaluationRef(userDb('operator1'), '01_08_evaluator1')));
-  await assertFails(getDoc(stationEvaluationRef(userDb('formation1'), '01_08_evaluator1')));
+  await assertSucceeds(getDoc(stationEvaluationRef(userDb('formation1'), '01_08_evaluator1')));
+  await assertSucceeds(getDocs(collection(userDb('formation1'), 'events', 'event-1', 'stationEvaluations')));
   await assertSucceeds(getDocs(collection(userDb('admin1'), 'events', 'event-1', 'stationEvaluations')));
 
   // round-less reps station (e.g. jerrycans): evaluator increments counts directly on stationEvaluations
@@ -2513,4 +2518,89 @@ test('counter taps add atomically: back-to-back saves by an evaluator all land',
   assert.deepEqual(stored.entries['100'].repTimes, [1000, 2000, 3000, 4000]);
   assert.equal(stored.entries['200'].measurement, 1);
   assert.ok(stored.createdAt, 'createdAt kept from the first save');
+});
+
+test('formation commander reads active-event evaluations across teams (including event staffing) but never closed events or writes', async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'events', 'event-old'), { name: 'גיבוש ישן', status: 'closed', schemaVersion: 3 });
+    await setDoc(doc(db, 'races', 'race_old_1'), {
+      eventId: 'event-old', team: '01', station: '07', round: 1, status: 'stopped',
+      participantIds: ['100'], tags: [], evaluationSchemaVersion: 2
+    });
+    await setDoc(doc(db, 'races', 'race_01_07_1', 'evaluatorAssessments', 'evaluator1'), {
+      ...assessmentPayload('evaluator1'), createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+    });
+    await setDoc(doc(db, 'races', 'race_01_07_1', 'evaluatorArrivals', 'evaluator1'), {
+      evaluatorUid: 'evaluator1', participantIds: ['100'], order: ['100'], slotTimes: {},
+      schemaVersion: 1, createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+    });
+    await setDoc(doc(db, 'races', 'race_old_1', 'evaluatorAssessments', 'evaluator1'), {
+      ...assessmentPayload('evaluator1'), createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+    });
+    await setDoc(doc(db, 'events', 'event-old', 'stationEvaluations', '01_08_evaluator1'), {
+      evaluatorUid: 'evaluator1', team: '01', station: '08', entries: {}, schemaVersion: 2,
+      createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+    });
+    await setDoc(doc(db, 'events', 'event-old', 'summaryEvaluations', '01_evaluator1'), {
+      evaluatorUid: 'evaluator1', evaluatorName: 'מעריך 1', role: 'evaluator', team: '01',
+      entries: {}, schemaVersion: 1, updatedAt: Timestamp.now()
+    });
+    await setDoc(doc(db, 'events', 'event-old', 'generalNotes', '01_100', 'authors', 'evaluator1'), {
+      ...privateNotesPayload('evaluator1'), createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+    });
+  });
+
+  const commander = userDb('formation1');
+  await assertSucceeds(getDocs(collection(commander, 'races', 'race_01_07_1', 'evaluatorAssessments')));
+  await assertSucceeds(getDocs(collection(commander, 'races', 'race_01_07_1', 'evaluatorArrivals')));
+
+  // Closed event evaluations & notes remain inaccessible to formation_commander
+  await assertFails(getDoc(doc(commander, 'races', 'race_old_1', 'evaluatorAssessments', 'evaluator1')));
+  await assertFails(getDoc(doc(commander, 'events', 'event-old', 'stationEvaluations', '01_08_evaluator1')));
+  await assertFails(getDoc(doc(commander, 'events', 'event-old', 'summaryEvaluations', '01_evaluator1')));
+  await assertFails(getDoc(doc(commander, 'events', 'event-old', 'generalNotes', '01_100', 'authors', 'evaluator1')));
+
+  // Write/delete by formation_commander is always denied
+  await assertFails(setDoc(doc(commander, 'races', 'race_01_07_1', 'evaluatorAssessments', 'evaluator1'), assessmentPayload('evaluator1')));
+  await assertFails(deleteDoc(doc(commander, 'races', 'race_01_07_1', 'evaluatorAssessments', 'evaluator1')));
+  await assertFails(setDoc(stationEvaluationRef(commander, '01_08_formation1'), stationEvaluationPayload('formation1')));
+
+  // Works identically under event-scoped staffing when formation1 is actively staffed
+  const admin = userDb('admin1');
+  await assertSucceeds(updateDoc(doc(admin, 'settings', 'activeEvent'), { eventStaffingSchemaVersion: 1 }));
+  await assertFails(getDocs(collection(commander, 'races', 'race_01_07_1', 'evaluatorAssessments')));
+  await assertSucceeds(setDoc(doc(admin, 'events', 'event-1', 'staff', 'formation1'), {
+    eventId: 'event-1', uid: 'formation1', displayName: 'מפקד הגיבוש', role: 'formation_commander',
+    team: '', active: true, createdAt: serverTimestamp(), createdBy: 'admin1',
+    updatedAt: serverTimestamp(), updatedBy: 'admin1'
+  }));
+  await assertSucceeds(getDocs(collection(commander, 'races', 'race_01_07_1', 'evaluatorAssessments')));
+});
+
+test('shadowing flag is disallowed during self-registration and allowed only for admin on evaluators', async () => {
+  // Self-registration cannot set shadowing (managed manually by admin only)
+  await assertFails(setDoc(doc(userDb('newShadowEval'), 'users', 'newShadowEval'), {
+    uid: 'newShadowEval', name: 'מעריך חפיפה', email: 'shadow@example.com',
+    role: 'evaluator', team: null, shadowing: true, approved: false, createdAt: serverTimestamp()
+  }));
+
+  // Admin can toggle shadowing on user record and event staff assignment for evaluators
+  const admin = userDb('admin1');
+  await assertSucceeds(updateDoc(doc(admin, 'users', 'evaluator2'), { shadowing: true }));
+  await assertSucceeds(updateDoc(doc(admin, 'users', 'evaluator2'), { shadowing: false }));
+
+  const baseStaff = {
+    eventId: 'event-1', displayName: 'מעריך 3', team: '01', active: true,
+    createdAt: serverTimestamp(), createdBy: 'admin1', updatedAt: serverTimestamp(), updatedBy: 'admin1'
+  };
+  await assertSucceeds(setDoc(doc(admin, 'events', 'event-1', 'staff', 'evalShadow3'), {
+    ...baseStaff, uid: 'evalShadow3', role: 'evaluator', shadowing: true
+  }));
+  await assertFails(setDoc(doc(admin, 'events', 'event-1', 'staff', 'opShadowBad'), {
+    ...baseStaff, uid: 'opShadowBad', role: 'operator', shadowing: true
+  }));
+  await assertFails(setDoc(doc(admin, 'events', 'event-1', 'staff', 'evalShadowBadType'), {
+    ...baseStaff, uid: 'evalShadowBadType', role: 'evaluator', shadowing: 1
+  }));
 });
